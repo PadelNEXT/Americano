@@ -13,6 +13,15 @@ so devices pick up the update on the next visit (reload once to see it).
 devices and are lost if Safari website data is cleared. Use Data > Export (JSON) as the backup, and Import to move a
 tournament to another device.
 
+## Reception PC (Windows, shared "Receptie" account)
+From now on the app runs on the reception PC with a small local server (`tools/serve.js`, 127.0.0.1 only) that
+also stores the absence register (SPEC_v3.md). Data lives in `C:\PadelData`, outside the repo; updates never touch it.
+1. Install Node.js LTS and Git for Windows. `git clone https://github.com/lannguyen09/Americano.git C:\PadelApps\Americano`
+2. Run `tools\windows\install.cmd`: desktop shortcuts "Padel Americano" + "Update Padel Americano", server starts at log-on.
+3. Put the managers' e-mail addresses in `C:\PadelData\config.json` (`{"managers": ["...", "..."]}`); not in Git.
+4. New version: push to `master` on the laptop, then double-click "Update Padel Americano" on the PC (git pull + restart).
+5. Back up `C:\PadelData` (later: OneDrive). `absences.json` is the source of truth; `absences.csv` is a copy for Excel.
+
 ## Absentees (no-show follow-up)
 Contains personal data (name, e-mail). The app has no backend and sends nothing anywhere.
 Counts accumulate in ONE master file, `absentees-master.csv`, on the hosts' shared drive (access for hosts only, version history on).
