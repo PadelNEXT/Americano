@@ -47,6 +47,17 @@
 
   let state = load();
 
+  // Personal data (full name, e-mail) per player id. Separate key: never part of `state` or the JSON export.
+  const CONTACTS_KEY = 'padel-americano-contacts';
+  let contacts = {};
+  try { contacts = JSON.parse(localStorage.getItem(CONTACTS_KEY)) || {}; } catch (e) { /* ignore */ }
+  function saveContacts() {
+    try { localStorage.setItem(CONTACTS_KEY, JSON.stringify(contacts)); } catch (e) { /* ignore */ }
+  }
+  function clearContacts() { contacts = {}; try { localStorage.removeItem(CONTACTS_KEY); } catch (e) { /* ignore */ } }
+  let register = [];   // loaded absentee master, memory only
+  let registerLoaded = false;
+
   function save() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
   }
@@ -282,8 +293,22 @@
   function importFile(gid, file) {
     const reader = new FileReader();
     reader.onload = () => act(() => {
-      const text = N.importToText(String(reader.result), isTeams());
+      const raw = String(reader.result);
+      if (isTeams()) {
+        addLines(gid, [pasteDrafts[gid] || '', N.importToText(raw, true)].filter(Boolean).join('\n'));
+        return;
+      }
+      const people = N.importContacts(raw, { hideLast: state.ui.hideLast !== false });
+      const text = people.map(r => r.level ? r.name + '\t' + r.level : r.name).join('\n');
+      const before = new Set(state.players.map(p => p.id));
       addLines(gid, [pasteDrafts[gid] || '', text].filter(Boolean).join('\n'));
+      // Attach contact data to the newly added players (matched by display name, first come first served).
+      const left = people.slice();
+      state.players.filter(p => !before.has(p.id)).forEach(p => {
+        const i = left.findIndex(r => N.key(r.name) === N.key(p.name.replace(/\s*\(\d+\)$/, '')));
+        if (i >= 0) { const r = left.splice(i, 1)[0]; if (r.email || r.fullName !== r.name) contacts[p.id] = { fullName: r.fullName, email: r.email }; }
+      });
+      saveContacts();
     });
     reader.readAsText(file);
   }
@@ -387,6 +412,7 @@
     if (!confirm(T('confirm.newTournament'))) return;
     const ui = state.ui;
     state = defaultState();
+    clearContacts();
     state.ui.rankFilter = ui.rankFilter;
     editing = false; selected = null;
   }
@@ -394,6 +420,7 @@
     if (state.players.length && !confirm(T('confirm.loadDemo'))) return;
     const ui = state.ui;
     state = defaultState();
+    clearContacts();
     state.ui = Object.assign(ui, { tab: 'setup', roundIdx: 0 });
     state.groups = [
       { id: newId('g'), name: T('demo.advanced'), color: COLORS[0], courtsOverride: null },
@@ -462,7 +489,10 @@
       locked ? null : el('div', { class: 'paste' }, ta,
         el('div', { class: 'row' },
           el('button', { onclick: () => act(() => addLines(g.id, ta.value)) }, T(isTeams() ? 'setup.addTeams' : 'setup.addPlayers')),
-          el('button', { class: 'link', title: T('paste.importTitle'), onclick: () => file.click() }, T('paste.import')), file),
+          el('button', { class: 'link', title: T('paste.importTitle'), onclick: () => file.click() }, T('paste.import')), file,
+          isTeams() ? null : el('label', { class: 'muted', title: T('paste.hideLastTitle') },
+            el('input', { type: 'checkbox', checked: state.ui.hideLast !== false ? 'checked' : null,
+              onchange: e => act(() => { state.ui.hideLast = e.target.checked; }) }), ' ' + T('paste.hideLast'))),
         errRows.length ? el('div', { class: 'paste-errs' }, errRows) : null),
       units.length ? el('div', { class: 'check-tools' },
         el('input', { type: 'search', class: 'check-search', placeholder: T('setup.search'), value: q,
@@ -1014,6 +1044,65 @@
     setNotice('info', T('info.imported', { players: state.players.length, rounds: state.rounds.length }));
   }
 
+  // ---------- Absentees ----------
+  const Abs = window.Absentees;
+  const tournamentDate = () => new Date().toISOString().slice(0, 10);
+  // Players marked Absent (check-in) with known contact data; players without contact are kept by name only.
+  function absentPeople() {
+    return state.players.filter(p => p.status === 'absent').map(p => {
+      const c = contacts[p.id] || {};
+      return { id: p.id, fullName: c.fullName || p.name, email: c.email || '' };
+    });
+  }
+  function saveRegister() {
+    if (!registerLoaded && !confirm(T('abs.confirmNoMaster'))) return;
+    const cutoff = new Date(); cutoff.setFullYear(cutoff.getFullYear() - 1);
+    const added = Abs.addAbsences(register, absentPeople(), tournamentDate());
+    const merged = Abs.prune(added, cutoff.toISOString().slice(0, 10));
+    const dropped = added.length - merged.length;
+    register = merged;
+    const blob = new Blob([Abs.serialize(merged)], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: 'absentees-master.csv' });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice('info', T('abs.saved', { n: merged.length }) + (dropped ? ' ' + T('abs.pruned', { n: dropped }) : ''));
+  }
+  // Several files at once (e.g. "conflicted copy" files from the shared drive) are merged: union of dates.
+  function loadRegister(texts) {
+    try { register = texts.reduce((acc, t) => Abs.merge(acc, Abs.parse(t)), register); } catch (e) { return setNotice('error', T('abs.badFile')); }
+    registerLoaded = true;
+    setNotice('info', T('abs.loaded', { n: register.length }));
+  }
+  function absenteesSection() {
+    const regFile = el('input', { type: 'file', accept: '.csv,text/csv', multiple: 'multiple', hidden: true,
+      onchange: e => { const fs = Array.from(e.target.files); if (fs.length) Promise.all(fs.map(f => f.text())).then(ts => act(() => loadRegister(ts))); } });
+    // Preview counts as they would be after saving (register + this tournament's absentees).
+    const people = absentPeople();
+    const preview = Abs.addAbsences(register, people, tournamentDate());
+    const keys = new Set(people.map(Abs.keyOf));
+    const rows = preview.filter(r => keys.has(r.key)).map(r => {
+      const flag = Abs.flag(r);
+      const first = r.fullName.split(' ')[0];
+      return el('div', { class: 'row abs-row' },
+        el('strong', {}, r.fullName), el('span', { class: 'muted' }, T('abs.count', { n: Abs.count(r) })),
+        r.email ? null : el('span', { class: 'muted' }, T('abs.noContact')),
+        flag === 'inquiry' && r.email ? el('a', { class: 'link', href: Abs.mailto(r.email, T('abs.mailSubject'),
+          T('abs.mailBody', { first, date: tournamentDate() })) }, T('abs.inquiry')) : null,
+        flag === 'review' ? el('span', { class: 'danger' }, T('abs.review')) : null);
+    });
+    return section(T('abs.title'),
+      el('p', { class: 'muted' }, T('abs.hint')),
+      el('p', { class: registerLoaded ? 'muted' : 'danger' }, registerLoaded ? T('abs.masterOk', { n: register.length }) : T('abs.masterMissing')),
+      rows.length ? el('div', {}, rows) : el('p', { class: 'muted' }, T('abs.none')),
+      el('div', { class: 'row' },
+        el('button', { onclick: () => regFile.click() }, T('abs.load')), regFile,
+        el('button', { onclick: () => act(saveRegister) }, T('abs.save')),
+        el('button', { class: 'danger', onclick: () => act(() => {
+          if (confirm(T('abs.confirmClear'))) { clearContacts(); register = []; registerLoaded = false; }
+        }) }, T('abs.clear'))));
+  }
+
   views.data = () => {
     const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true,
       onchange: e => { const f = e.target.files[0]; if (f) f.text().then(t => act(() => importJson(t))); } });
@@ -1026,9 +1115,10 @@
           el('button', { onclick: () => file.click() }, T('data.import')), file,
           el('button', { class: 'danger', onclick: () => act(() => {
             if (!confirm(T('confirm.reset'))) return;
-            state = defaultState(); state.ui.tab = 'data';
+            state = defaultState(); state.ui.tab = 'data'; clearContacts();
             editing = false; selected = null;
           }) }, T('data.reset')))),
+      absenteesSection(),
       state.started && state.rounds.length ? section(T('data.fairness'),
         el('pre', { class: 'fair' }, S.formatFairness(S.fairnessReport(state)))) : null);
   };

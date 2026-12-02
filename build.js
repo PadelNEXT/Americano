@@ -65,6 +65,7 @@ const parts = {
   '/*__STRINGS__*/': safeJs(read('strings.js')),
   '/*__SCHEDULER__*/': safeJs(read('scheduler.js')),
   '/*__NAMES__*/': safeJs(read('names.js')),
+  '/*__ABSENTEES__*/': safeJs(read('absentees.js')),
   '/*__RANKING__*/': safeJs(read('ranking.js')),
   '/*__APP__*/': safeJs(read('app.js')),
 };

@@ -101,6 +101,63 @@
     return rows.map(r => [r[nameCol] || '', levelCol >= 0 ? r[levelCol] || '' : ''].join('\t').replace(/\t$/, '')).join('\n');
   }
 
+  // RFC-4180-ish CSV: quoted fields may contain delimiter, quotes ("") and newlines. Delimiter auto-detected.
+  function parseCsv(text) {
+    const src = String(text || '').replace(/^\uFEFF/, '');
+    const firstLine = src.split(/\r?\n/)[0] || '';
+    const delim = firstLine.includes('\t') ? '\t' : firstLine.includes(';') ? ';' : ',';
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (q) {
+        if (c === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c;
+      } else if (c === '"') q = true;
+      else if (c === delim) { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && src[i + 1] === '\n') i++;
+        row.push(cell); cell = ''; rows.push(row); row = [];
+      } else cell += c;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows.map(r => r.map(norm)).filter(r => r.some(Boolean));
+  }
+
+  // Header aliases (NL/EN), compared lowercase without spaces/punctuation.
+  const COLS = {
+    name: ['name', 'naam', 'fullname', 'volledigenaam', 'speler', 'player'],
+    first: ['firstname', 'voornaam', 'first'],
+    last: ['lastname', 'achternaam', 'surname', 'last'],
+    email: ['email', 'emailadres', 'mail', 'emailaddress'],
+    level: ['level', 'niveau'],
+  };
+  const hkey = s => s.toLowerCase().replace(/[^a-z]/g, '');
+  const findCol = (head, names) => head.findIndex(h => names.includes(hkey(h)));
+
+  // Contact-aware import. Returns [{name (display), fullName, email, level}]. Requires a header row with a
+  // name column or first(+last) columns; otherwise falls back to the plain name/level layout without contacts.
+  // opts.hideLast (default true): display name is "Jan de V." instead of the full name.
+  function importContacts(text, opts) {
+    const hide = !opts || opts.hideLast !== false;
+    const rows = parseCsv(text);
+    if (!rows.length) return [];
+    const head = rows[0];
+    const c = {};
+    for (const k of Object.keys(COLS)) c[k] = findCol(head, COLS[k]);
+    const hasHeader = c.name >= 0 || c.first >= 0;
+    const body = hasHeader ? rows.slice(1) : rows;
+    return body.map(r => {
+      let full, email = '', level = '';
+      if (hasHeader) {
+        full = c.first >= 0 ? norm([r[c.first], c.last >= 0 ? r[c.last] : ''].join(' ')) : r[c.name] || '';
+        if (!full && c.name >= 0) full = r[c.name] || '';
+        email = c.email >= 0 ? (r[c.email] || '').toLowerCase() : '';
+        level = c.level >= 0 ? r[c.level] || '' : '';
+      } else { full = r[0] || ''; level = r[1] || ''; }
+      full = capitalise(full);
+      return { name: hide ? shortName(full) : full, fullName: full, email, level };
+    }).filter(r => r.name);
+  }
+
   // Short form when a name does not fit: last part as initial ("Jan de Vries" → "Jan de V."; "Jan (2)" stays).
   function shortName(name) {
     const w = norm(name).split(' ');
@@ -110,7 +167,7 @@
     return `${w.join(' ')} ${last.charAt(0)}.${suffix}`;
   }
 
-  const api = { norm, key, capitalise, splitTeam, uniqueName, parseLines, importToText, shortName };
+  const api = { norm, key, capitalise, splitTeam, uniqueName, parseLines, importToText, shortName, parseCsv, importContacts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Names = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
