@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const Register = require('../src/register.js');
 
 const SOURCES = ['americano', 'open'];
 const KINDS = ['no-show', 'late-cancel'];
@@ -87,9 +88,18 @@ function cell(v) {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
+const csvText = (head, rows) => '\ufeff' + [head.join(';')].concat(rows.map(r => r.map(cell).join(';'))).join('\r\n') + '\r\n';
 function toCsv(data) {
   const rows = data.records.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  return '\ufeff' + [CSV_HEAD.join(';')].concat(rows.map(r => CSV_HEAD.map(k => cell(r[k])).join(';'))).join('\r\n') + '\r\n';
+  return csvText(CSV_HEAD, rows.map(r => CSV_HEAD.map(k => r[k])));
+}
+// One row per person (last 12 months, only no-shows count) for the management overview in Excel.
+const PEOPLE_HEAD = ['name', 'email', 'noShows', 'lateCancels', 'americano', 'open', 'last', 'status', 'firstMailAt', 'managementNotified'];
+const STATUS_TEXT = { ok: '', first: 'no-show', management: '3 no-shows: management', block: '4+: block advised' };
+function peopleCsv(data, todayISO) {
+  return csvText(PEOPLE_HEAD, Register.summarize(data.records, data.people, todayISO).map(p => [
+    p.name, p.email, p.noShows, p.lateCancels, p.americano, p.open, p.last, STATUS_TEXT[Register.status(p)],
+    (p.firstMailAt || '').slice(0, 10), p.notified.map(n => n.level + ' (' + n.at.slice(0, 10) + ')').join(', ')]));
 }
 
 // ---- File IO ----
@@ -117,13 +127,14 @@ function open(dir) {
     if (fs.existsSync(file)) fs.copyFileSync(file, file + '.bak');
     fs.renameSync(tmp, file);
     data = pruned;                      // only after the file is safely written
-    let csvWarning = null;
-    try { fs.writeFileSync(path.join(dir, 'absences.csv'), toCsv(data)); }
-    catch (e) { csvWarning = 'absences.csv is open in another program (Excel?); it will be updated on the next change.'; }
-    return csvWarning;
+    const locked = [];
+    for (const [name, text] of [['absences.csv', toCsv(data)], ['people.csv', peopleCsv(data, todayISO)]]) {
+      try { fs.writeFileSync(path.join(dir, name), text); } catch (e) { locked.push(name); }
+    }
+    return locked.length ? `${locked.join(' and ')} is open in another program (Excel?); it will be updated on the next change.` : null;
   }
   return { dir, get: () => data, save, config };
 }
 
 module.exports = { SOURCES, KINDS, defaultDir, emptyData, cleanRecord, cutoffISO, prune,
-  addRecord, updateRecord, deleteRecord, markPerson, toCsv, open };
+  addRecord, updateRecord, deleteRecord, markPerson, toCsv, peopleCsv, open };

@@ -20,7 +20,9 @@ also stores the absence register (SPEC_v3.md). Data lives in `C:\PadelData`, out
 2. Run `tools\windows\install.cmd`: desktop shortcuts "Padel Americano" + "Update Padel Americano", server starts at log-on.
 3. Put the managers' e-mail addresses in `C:\PadelData\config.json` (`{"managers": ["...", "..."]}`); not in Git.
 4. New version: push to `master` on the laptop, then double-click "Update Padel Americano" on the PC (git pull + restart).
-5. Back up `C:\PadelData` (later: OneDrive). `absences.json` is the source of truth; `absences.csv` is a copy for Excel.
+5. Back up `C:\PadelData` (later: OneDrive). `absences.json` is the source of truth; `absences.csv` / `people.csv` are copies for Excel.
+
+Full steps (incl. the Excel overview): `docs/PC-setup.md`. Hosts: `docs/Absences-guide.md`.
 
 ## Absences (no-show follow-up)
 Personal data (name, e-mail). Stored only on the reception PC in `C:\PadelData` (never in Git; `.gitignore` blocks `*.csv`).
