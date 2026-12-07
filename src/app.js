@@ -83,10 +83,12 @@
   function renderTabs() {
     const nav = document.getElementById('tabs');
     // Absences tab only where the register server runs (reception PC).
+    const todo = reg.available ? pendingActions().length : 0;   // open mail actions shown as a badge
     nav.replaceChildren(...TABS.filter(([id]) => id !== 'absences' || reg.available).map(([id, label]) => el('button', {
       class: state.ui.tab === id ? 'active' : '',
       onclick: () => { notice = null; state.ui.tab = id; save(); render(); },
-    }, label)), el('button', { class: 'help-btn', title: T('help.btn'), 'aria-label': T('help.btn'), onclick: showHelp }, '?'));
+    }, label, id === 'absences' && todo ? el('span', { class: 'tab-badge', title: T('mail.badge', { n: todo }) }, String(todo)) : null)),
+    el('button', { class: 'help-btn', title: T('help.btn'), 'aria-label': T('help.btn'), onclick: showHelp }, '?'));
   }
 
   // ---------- Helpers ----------
@@ -1290,10 +1292,67 @@
         body)) : el('p', { class: 'muted' }, T('absn.none')));
   }
 
+  // ---------- Mail actions: first Americano no-show → player; 3 / 4 / 5 no-shows → management ----------
+  // Mails open as drafts in the PC's mail program (club mailbox); the host sends them and then clicks Done.
+  function pendingActions() {
+    if (!reg.available || reg.error) return [];
+    return Rg.summarize(reg.records, reg.people, reg.today).filter(p => p.needsMail || p.notify.length);
+  }
+  const firstName = n => String(n).trim().split(/\s+/)[0];
+  function recordLine(r) {
+    return '- ' + [fmtDate(r.date) + (r.time ? ' ' + r.time : ''), sourceLabel(r.source), kindLabel(r.kind),
+      r.court ? T('mail.court', { court: r.court }) : '', r.note ? '(' + r.note + ')' : ''].filter(Boolean).join('  ');
+  }
+  function playerMail(p) {
+    const r = p.records.find(x => x.kind === 'no-show');
+    return Rg.mailto(p.email, T('abs.mailSubject'), T('abs.mailBody', { first: firstName(p.name), date: fmtDate(r.date) }));
+  }
+  function managementMail(p) {
+    const level = Math.max(...p.notify);
+    return Rg.mailto(reg.managers, T('mail.mgmtSubject', { name: p.name, n: p.noShows }), T('mail.mgmtBody', {
+      name: p.name, email: p.email, n: p.noShows,
+      advice: T(level >= 4 ? 'mail.adviceBlock' : 'mail.adviceTalk'),
+      lines: p.records.map(recordLine).join('\n'),
+    }));
+  }
+  async function markDone(p, action) {
+    try {
+      if (action === 'mailed') await regApi('POST', 'people/mark', { email: p.email, action: 'mailed' });
+      else for (const level of p.notify) await regApi('POST', 'people/mark', { email: p.email, action: 'notified', level });
+      await regLoad();
+    } catch (e) { setNotice('error', e.message); }
+  }
+  function actionsSection() {
+    const todo = pendingActions();
+    if (!todo.length) return null;
+    const rows = [];
+    for (const p of todo) {
+      if (p.notify.length) {
+        rows.push(el('div', { class: 'action-row mgmt' },
+          el('span', { class: 'pstat pstat-' + Rg.status(p) }, T('mail.mgmtTag', { n: p.noShows })),
+          el('strong', {}, p.name), el('span', { class: 'muted' }, p.email),
+          reg.managers.length
+            ? el('a', { class: 'button primary', href: managementMail(p) }, T('mail.mgmtBtn'))
+            : el('span', { class: 'danger' }, T('mail.noManagers')),
+          el('button', { onclick: () => run(markDone(p, 'notified')) }, T('mail.done'))));
+      }
+      if (p.needsMail) {
+        rows.push(el('div', { class: 'action-row' },
+          el('span', { class: 'pstat pstat-first' }, T('mail.firstTag')),
+          el('strong', {}, p.name), el('span', { class: 'muted' }, p.email),
+          el('a', { class: 'button primary', href: playerMail(p) }, T('mail.firstBtn')),
+          el('button', { onclick: () => run(markDone(p, 'mailed')) }, T('mail.done'))));
+      }
+    }
+    return el('section', { class: 'card actions' }, el('h2', {}, T('mail.title', { n: rows.length })),
+      el('p', { class: 'muted' }, T('mail.hint')), rows);
+  }
+
   views.absences = () => {
     const top = notice ? el('div', { class: 'notice ' + notice.kind }, notice.text) : null;
     if (!reg.available || reg.error) return el('div', {}, top, regStatus());
     return el('div', {}, top, regStatus(),
+      actionsSection(),
       absenceForm(),
       recentSection(),
       overviewSection());

@@ -344,3 +344,11 @@ tr.prow:hover td, tr.prow.open td { background: var(--brand-soft); }
 .pstat-first { background: var(--warn-bg); color: var(--warn-text); }
 .pstat-management, .pstat-block { background: var(--danger-bg); color: var(--danger-text); font-weight: 600; }
 .abs-filters { margin-bottom: 8px; }
+
+/* Mail actions */
+.card.actions { border-left: 4px solid var(--danger); }
+.action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.action-row:last-child { border-bottom: 0; }
+a.button { display: inline-block; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); text-decoration: none; color: var(--text); background: var(--surface); }
+a.button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-contrast); font-weight: 600; }
+.tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }
