@@ -5,7 +5,7 @@
   const T = window.Strings.t;
   const THEME = window.THEME || {};
 
-  const TABS = ['setup', 'rounds', 'find', 'rankings', 'data'].map(id => [id, T('tab.' + id)]);
+  const TABS = ['setup', 'rounds', 'find', 'rankings', 'absences', 'data'].map(id => [id, T('tab.' + id)]);
 
   // Header: wordmark + small "Americano" subtitle; title text only when the theme has no wordmark.
   // Ring logo: favicon (and final standings).
@@ -82,7 +82,8 @@
 
   function renderTabs() {
     const nav = document.getElementById('tabs');
-    nav.replaceChildren(...TABS.map(([id, label]) => el('button', {
+    // Absences tab only where the register server runs (reception PC).
+    nav.replaceChildren(...TABS.filter(([id]) => id !== 'absences' || reg.available).map(([id, label]) => el('button', {
       class: state.ui.tab === id ? 'active' : '',
       onclick: () => { notice = null; state.ui.tab = id; save(); render(); },
     }, label)), el('button', { class: 'help-btn', title: T('help.btn'), 'aria-label': T('help.btn'), onclick: showHelp }, '?'));
@@ -1159,6 +1160,144 @@
         reg.available ? el('button', { onclick: () => legacy.click() }, T('reg.importLegacy')) : null, legacy,
         el('button', { class: 'danger', onclick: () => act(() => { if (confirm(T('abs.confirmClear'))) clearContacts(); }) }, T('abs.clear'))));
   }
+
+  // ---------- Absences tab: open-match entry, recent entries, overview per person ----------
+  const HOST_KEY = 'padel-americano-host';
+  const lastHost = () => { try { return localStorage.getItem(HOST_KEY) || ''; } catch (e) { return ''; } };
+  const absUi = { form: null, editId: null, q: '', source: 'all', onlyNoShows: false, open: null, t: null };
+  const blankForm = keep => ({ date: (keep && keep.date) || reg.today, time: '', court: '', kind: 'no-show', name: '', email: '', note: '', host: lastHost() });
+  const kindLabel = k => T(k === 'no-show' ? 'absn.noShow' : 'absn.lateCancel');
+  const sourceLabel = s => T(s === 'americano' ? 'absn.americano' : 'absn.open');
+  const fmtDate = iso => { const [y, m, d] = iso.split('-'); return `${d}-${m}-${y}`; };
+
+  async function submitAbsence() {
+    const f = absUi.form;
+    f.email = f.email.trim().toLowerCase(); f.name = norm(f.name);
+    if (!f.name) return setNotice('error', T('absn.errName'));
+    if (!EMAIL_RE.test(f.email)) return setNotice('error', T('reg.emailInvalid'));
+    try { localStorage.setItem(HOST_KEY, f.host || ''); } catch (e) { /* ignore */ }
+    try {
+      if (absUi.editId) await regApi('PUT', 'records/' + absUi.editId, f);
+      else await regApi('POST', 'records', Object.assign({ source: 'open' }, f));
+      await regLoad();
+      const p = Rg.summarize(reg.records, reg.people, reg.today).find(x => x.email === f.email);
+      setNotice('info', T(absUi.editId ? 'absn.updated' : 'absn.saved', { name: f.name, n: p ? p.noShows : 0 }));
+      absUi.form = blankForm(f); absUi.editId = null;
+    } catch (e) { setNotice('error', e.message); }
+  }
+  async function deleteAbsence(r) {
+    if (!confirm(T('absn.confirmDelete', { name: r.name, date: fmtDate(r.date) }))) return;
+    try { await regApi('DELETE', 'records/' + r.id); await regLoad(); setNotice('info', T('absn.deleted')); }
+    catch (e) { setNotice('error', e.message); }
+    if (absUi.editId === r.id) { absUi.editId = null; absUi.form = blankForm(); }
+  }
+  function editAbsence(r) {
+    absUi.editId = r.id;
+    absUi.form = { date: r.date, time: r.time || '', court: r.court || '', kind: r.kind, name: r.name, email: r.email, note: r.note || '', host: r.host || '' };
+    notice = null;
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  const run = p => p.then(render);
+
+  function absenceForm() {
+    if (!absUi.form) absUi.form = blankForm();
+    const f = absUi.form;
+    const known = Rg.knownPeople(reg.records, Object.values(contacts).map(c => ({ name: c.fullName, email: c.email })));
+    const list = el('datalist', { id: 'abs-people' }, known.map(p => el('option', { value: `${p.name} <${p.email}>` })));
+    const email = el('input', { type: 'email', value: f.email, placeholder: 'name@example.com', required: 'required',
+      oninput: e => { f.email = e.target.value; } });
+    const field = (label, input) => el('label', { class: 'abs-field' }, el('span', {}, label), input);
+    const inp = (k, attrs) => el('input', Object.assign({ value: f[k], oninput: e => { f[k] = e.target.value; } }, attrs));
+    const kinds = el('div', { class: 'abs-kinds' }, ['no-show', 'late-cancel'].map(k => el('label', {},
+      el('input', { type: 'radio', name: 'abs-kind', value: k, checked: f.kind === k ? 'checked' : null, onchange: () => { f.kind = k; } }), ' ' + kindLabel(k))));
+    const form = el('form', { class: 'abs-form', onsubmit: e => { e.preventDefault(); run(submitAbsence()); } },
+      field(T('absn.date'), inp('date', { type: 'date', required: 'required', max: reg.today })),
+      field(T('absn.time'), inp('time', { type: 'time' })),
+      field(T('absn.court'), inp('court', { class: 'small', maxlength: 20 })),
+      field(T('absn.kind'), kinds),
+      field(T('absn.name'), inp('name', { list: 'abs-people', required: 'required', maxlength: 100, autocomplete: 'off', placeholder: T('absn.namePh'),
+        onchange: e => {
+          const m = /^(.*) <([^>]+)>$/.exec(e.target.value);
+          if (m) { f.name = m[1]; f.email = m[2]; e.target.value = m[1]; email.value = m[2]; }
+        } })),
+      field(T('absn.email'), email),
+      field(T('absn.note'), inp('note', { maxlength: 500 })),
+      field(T('absn.host'), inp('host', { class: 'small', maxlength: 20, placeholder: T('absn.hostPh') })),
+      el('div', { class: 'row abs-submit' },
+        el('button', { class: 'primary', type: 'submit' }, T(absUi.editId ? 'absn.saveEdit' : 'absn.add')),
+        absUi.editId ? el('button', { type: 'button', onclick: () => { absUi.editId = null; absUi.form = blankForm(f); notice = null; render(); } }, T('absn.cancelEdit')) : null),
+      list);
+    return section(T(absUi.editId ? 'absn.editTitle' : 'absn.formTitle'), el('p', { class: 'muted' }, T('absn.formHint')), form);
+  }
+
+  function recordRow(r) {
+    return el('tr', { class: r.id === absUi.editId ? 'editing' : null },
+      el('td', { class: 'nowrap' }, fmtDate(r.date), r.time ? ' ' + r.time : ''),
+      el('td', {}, el('span', { class: 'src src-' + r.source }, sourceLabel(r.source))),
+      el('td', {}, el('span', { class: 'kind kind-' + r.kind }, kindLabel(r.kind))),
+      el('td', { class: 'nowrap' }, r.name),
+      el('td', { class: 'muted' }, r.email),
+      el('td', {}, r.court || ''),
+      el('td', { class: 'muted' }, r.note || ''),
+      el('td', {}, r.host || ''),
+      el('td', { class: 'nowrap' },
+        el('button', { class: 'link', onclick: e => { e.stopPropagation(); editAbsence(r); } }, T('absn.edit')),
+        el('button', { class: 'link danger', onclick: e => { e.stopPropagation(); run(deleteAbsence(r)); } }, T('common.remove'))));
+  }
+  const recordHead = () => el('tr', {}, ['absn.date', 'absn.type', 'absn.kind', 'absn.name', 'absn.email', 'absn.court', 'absn.note', 'absn.host', ''].map(k => el('th', {}, k ? T(k) : '')));
+
+  function recentSection() {
+    const recent = reg.records.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 15);
+    return section(T('absn.recent'), recent.length
+      ? el('div', { class: 'table-wrap' }, el('table', { class: 'abs-table' }, recordHead(), recent.map(recordRow)))
+      : el('p', { class: 'muted' }, T('absn.none')));
+  }
+
+  function personStatus(p) {
+    const st = Rg.status(p);
+    return st === 'ok' ? el('span', { class: 'muted' }, T('absn.st.ok')) : el('span', { class: 'pstat pstat-' + st }, T('absn.st.' + st));
+  }
+  function overviewSection() {
+    const all = Rg.summarize(reg.records, reg.people, reg.today);
+    const q = N.key(absUi.q);
+    const qMail = absUi.q.trim().toLowerCase();
+    const people = all.filter(p => (!q || N.key(p.name).includes(q) || p.email.includes(qMail)) &&
+      (absUi.source === 'all' || p.records.some(r => r.source === absUi.source)) && (!absUi.onlyNoShows || p.noShows > 0));
+    const body = [];
+    for (const p of people) {
+      const open = absUi.open === p.email;
+      body.push(el('tr', { class: 'prow' + (open ? ' open' : ''), onclick: () => { absUi.open = open ? null : p.email; render(); } },
+        el('td', { class: 'nowrap strong' }, (open ? '▾ ' : '▸ ') + p.name), el('td', { class: 'muted' }, p.email),
+        el('td', { class: 'num strong' }, String(p.noShows)), el('td', { class: 'num' }, String(p.lateCancels)),
+        el('td', { class: 'num' }, String(p.americano)), el('td', { class: 'num' }, String(p.open)),
+        el('td', { class: 'nowrap' }, fmtDate(p.last)), el('td', {}, personStatus(p))));
+      if (open) body.push(el('tr', { class: 'pdetail' }, el('td', { colspan: 8 },
+        el('table', { class: 'abs-table inner' }, recordHead(), p.records.slice().reverse().map(recordRow)))));
+    }
+    const refocus = () => { const s = document.querySelector('.abs-filters input[type=search]'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } };
+    const filters = el('div', { class: 'row abs-filters' },
+      el('input', { type: 'search', placeholder: T('absn.search'), value: absUi.q,
+        oninput: e => { absUi.q = e.target.value; clearTimeout(absUi.t); absUi.t = setTimeout(() => { render(); refocus(); }, 250); } }),
+      el('select', { onchange: e => { absUi.source = e.target.value; render(); } },
+        ['all', 'americano', 'open'].map(v => el('option', { value: v, selected: absUi.source === v ? 'selected' : null }, T('absn.filter.' + v)))),
+      el('label', { class: 'muted' }, el('input', { type: 'checkbox', checked: absUi.onlyNoShows ? 'checked' : null,
+        onchange: e => { absUi.onlyNoShows = e.target.checked; render(); } }), ' ' + T('absn.onlyNoShows')),
+      el('span', { class: 'muted' }, T('absn.peopleCount', { n: people.length, total: all.length })));
+    return section(T('absn.overview'), el('p', { class: 'muted' }, T('absn.overviewHint')), filters,
+      people.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'abs-table people' },
+        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lateCancels', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map(k => el('th', {}, T(k)))),
+        body)) : el('p', { class: 'muted' }, T('absn.none')));
+  }
+
+  views.absences = () => {
+    const top = notice ? el('div', { class: 'notice ' + notice.kind }, notice.text) : null;
+    if (!reg.available || reg.error) return el('div', {}, top, regStatus());
+    return el('div', {}, top, regStatus(),
+      absenceForm(),
+      recentSection(),
+      overviewSection());
+  };
 
   views.data = () => {
     const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true,

@@ -317,3 +317,30 @@ button.find-item { font: inherit; color: inherit; text-align: left; cursor: poin
 .help-btn { margin-left: auto; width: 32px; height: 32px; border-radius: 50%; padding: 0; font-weight: 800; }
 .help-dialog p, .tour-dialog p { max-width: 48ch; }
 #tabs { flex: 1; align-items: center; }
+
+/* Absences tab */
+.abs-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 14px; align-items: end; }
+.abs-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.abs-field > span { color: var(--muted); font-weight: 500; }
+.abs-field input, .abs-field input.small { width: 100%; box-sizing: border-box; }
+.abs-kinds { display: flex; gap: 12px; padding: 6px 0; white-space: nowrap; }
+.abs-submit { grid-column: 1 / -1; }
+.table-wrap { overflow-x: auto; }
+table.abs-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.abs-table th, table.abs-table td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.abs-table th { color: var(--muted); font-weight: 500; }
+table.abs-table td.num { text-align: right; }
+table.abs-table tr.editing td { background: var(--warn-bg); }
+table.abs-table.inner { margin: 4px 0 8px 18px; width: calc(100% - 18px); }
+tr.prow { cursor: pointer; }
+tr.prow:hover td, tr.prow.open td { background: var(--brand-soft); }
+.nowrap { white-space: nowrap; }
+.strong { font-weight: 600; }
+.src, .kind, .pstat { font-size: 12px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.src-americano { background: var(--info-bg); color: var(--info-text); }
+.src-open { background: var(--silver); color: var(--text); }
+.kind-no-show { background: var(--danger-bg); color: var(--danger-text); }
+.kind-late-cancel { background: var(--warn-bg); color: var(--warn-text); }
+.pstat-first { background: var(--warn-bg); color: var(--warn-text); }
+.pstat-management, .pstat-block { background: var(--danger-bg); color: var(--danger-text); font-weight: 600; }
+.abs-filters { margin-bottom: 8px; }
