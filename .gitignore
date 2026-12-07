@@ -1,4 +1,7 @@
 *.csv
 *.xlsx
+# Absentee data files hold personal data; the code and its test are not data.
 absentees*
+!src/absentees.js
+!test/absentees.test.js
 .DS_Store
