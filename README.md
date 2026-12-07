@@ -22,12 +22,9 @@ also stores the absence register (SPEC_v3.md). Data lives in `C:\PadelData`, out
 4. New version: push to `master` on the laptop, then double-click "Update Padel Americano" on the PC (git pull + restart).
 5. Back up `C:\PadelData` (later: OneDrive). `absences.json` is the source of truth; `absences.csv` is a copy for Excel.
 
-## Absentees (no-show follow-up)
-Contains personal data (name, e-mail). The app has no backend and sends nothing anywhere.
-Counts accumulate in ONE master file, `absentees-master.csv`, on the hosts' shared drive (access for hosts only, version history on).
-1. Import the PadelOS CSV in Setup. Last names are hidden on screen by default; full name and e-mail stay in this browser only (separate storage, not in the JSON export).
-2. Data tab → **Load master** (pick several files if the drive made "conflicted copies"; they are merged).
-3. Run the tournament, mark no-shows **Absent**.
-4. Data tab → **Save absentees** → replace `absentees-master.csv` on the shared drive. Counts are sets of dates per person, so merging is safe and never double-counts. Saving without loading the master asks for confirmation.
-5. First absence: **Send inquiry** opens a mail draft. 3+ absences: flagged for staff to review (no automatic blocking). Entries older than 12 months are removed on save.
-6. **Never commit the master or any CSV** (`.gitignore` blocks `*.csv`). Clear personal data, New tournament and Reset wipe the stored names/e-mails.
+## Absences (no-show follow-up)
+Personal data (name, e-mail). Stored only on the reception PC in `C:\PadelData` (never in Git; `.gitignore` blocks `*.csv`).
+- Americano: import the PadelOS CSV in Setup (brings the e-mails). Marking a player **Absent** (no-show) or **Late cancel**
+  at check-in registers it immediately; setting the player back removes it. No e-mail known: click **+ e-mail**.
+- One-time: Data tab → **Import old absentees-master.csv** (all entries become Americano no-shows).
+- Only no-shows count (last 12 months, Americano + open matches combined); records older than 12 months are removed.

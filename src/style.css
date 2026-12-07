@@ -120,6 +120,10 @@ textarea { width: 100%; resize: vertical; }
 .st-chip.on.st-present { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-text); }
 .st-chip.on.st-late { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-line); }
 .st-chip.on.st-absent { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger); }
+.st-chip.on.st-latecancel { background: var(--warn-bg); color: var(--danger-text); border-color: var(--danger); }
+.check-row.st-latecancel .check-name { color: var(--muted); text-decoration: line-through; }
+.mail-add { padding: 2px 7px; font-size: 12px; border-radius: 12px; white-space: nowrap; }
+.reg-ok { color: var(--ok-text); font-size: 12px; white-space: nowrap; }
 .notice.warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
 .court-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .court-btn { width: 44px; padding: 7px 0; }

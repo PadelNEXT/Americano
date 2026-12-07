@@ -31,16 +31,18 @@
   function defaultState() {
     return {
       version: 1, mode: 'americano', seed: 1, numRounds: 6, started: false, nextId: 0,
+      tid: newTid(), regDate: null,   // tournament id + date for the absence register
       groups: [], players: [], teams: [], clubCourts: THEME.floorplan ? THEME.floorplan.rows * THEME.floorplan.cols : 12,
       courts: [], courtMap: null, courtAssignment: {}, rounds: [],
       ui: { tab: 'setup', roundIdx: 0, rankFilter: 'group', roundsView: 'floorplan' },
     };
   }
 
+  function newTid() { return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return Object.assign(defaultState(), JSON.parse(raw));
+      if (raw) return Object.assign(defaultState(), JSON.parse(raw));   // older saves get a new tid
     } catch (e) { /* ignore corrupt or blocked storage */ }
     return defaultState();
   }
@@ -55,11 +57,15 @@
     try { localStorage.setItem(CONTACTS_KEY, JSON.stringify(contacts)); } catch (e) { /* ignore */ }
   }
   function clearContacts() { contacts = {}; try { localStorage.removeItem(CONTACTS_KEY); } catch (e) { /* ignore */ } }
-  let register = [];   // loaded absentee master, memory only
-  let registerLoaded = false;
+  // Absence register on the local server (reception PC, SPEC_v3). available: null = not checked yet,
+  // false = no server (e.g. GitHub Pages: register features hidden), true = connected.
+  const reg = { available: null, records: [], people: {}, managers: [], today: '', error: null, warning: null };
+  let syncTimer = null;
+  let syncChain = Promise.resolve();
 
   function save() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+    scheduleSync();
   }
 
   function el(tag, attrs, ...children) {
@@ -116,7 +122,7 @@
   const pasteDrafts = {};     // textarea content per group id (not persisted)
   const pasteErrors = {};     // rejected rows per group id: [{line, names, reason, dup, suggestion}] (not persisted)
   const searches = {};        // checklist search text per group id (not persisted)
-  const STATUSES = ['pending', 'present', 'late', 'absent'];
+  const STATUSES = ['pending', 'present', 'late', 'absent', 'latecancel'];
   let editing = false;        // "Edit setup" unlocked while the tournament runs (not persisted)
   let selected = null;        // player id selected for a swap in the current round (not persisted)
 
@@ -470,7 +476,7 @@
         el('div', { class: 'st-chips' }, STATUSES.map(x => el('button', {
           class: 'st-chip st-' + x + (st === x ? ' on' : ''),
           onclick: () => act(() => setStatus(u.members, x)),
-        }, T('status.' + x)))),
+        }, T('status.' + x))), regMarks(u, st)),
         locked ? el('span') : el('button', { class: 'x', title: T('common.remove'), onclick: () => act(() => removeUnit(u.id)) }, '×'));
       row._unit = u;
       return row;
@@ -1044,63 +1050,114 @@
     setNotice('info', T('info.imported', { players: state.players.length, rounds: state.rounds.length }));
   }
 
-  // ---------- Absentees ----------
-  const Abs = window.Absentees;
-  const tournamentDate = () => new Date().toISOString().slice(0, 10);
-  // Players marked Absent (check-in) with known contact data; players without contact are kept by name only.
-  function absentPeople() {
-    return state.players.filter(p => p.status === 'absent').map(p => {
-      const c = contacts[p.id] || {};
-      return { id: p.id, fullName: c.fullName || p.name, email: c.email || '' };
+  // ---------- Absence register (local server, SPEC_v3) ----------
+  // Hosts never handle files: Absent / Late cancel at check-in are written to the register automatically.
+  const Rg = window.Register;
+  const Abs = window.Absentees;               // only for the one-time import of the old absentees-master.csv
+  const ABSENT_KINDS = { absent: 'no-show', latecancel: 'late-cancel' };
+  const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+  function regApi(method, url, body) {
+    return fetch('api/' + url, { method, cache: 'no-store',
+      headers: Object.assign({ 'X-Padel': '1' }, body ? { 'Content-Type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined })
+      .then(r => r.json().catch(() => ({})).then(j => {
+        if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        reg.warning = j.warning || null;
+        return j;
+      }));
+  }
+  function regLoad() {
+    return regApi('GET', 'register').then(d => {
+      Object.assign(reg, { available: true, records: d.records, people: d.people, managers: d.managers, today: d.today, error: null });
+    }, () => { if (reg.available) reg.error = T('reg.offline'); else reg.available = false; });
+  }
+  // Players of this tournament whose e-mail we know.
+  function tournamentPeople() {
+    return state.players.map(p => { const c = contacts[p.id] || {}; return { p, email: (c.email || '').toLowerCase(), name: c.fullName || p.name }; })
+      .filter(x => x.email);
+  }
+  function scheduleSync() {
+    if (!reg.available) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      syncChain = syncChain.then(runSync).catch(e => { reg.error = T('reg.syncFailed', { msg: e.message }); return true; }).then(afterSync);
+    }, 300);
+  }
+  async function runSync() {
+    await regLoad();
+    if (!reg.available || reg.error) return;
+    const people = tournamentPeople();
+    const desired = people.filter(x => ABSENT_KINDS[x.p.status]).map(x => ({ email: x.email, name: x.name, kind: ABSENT_KINDS[x.p.status] }));
+    if (desired.length && !state.regDate) { state.regDate = reg.today; save(); }
+    const ops = Rg.syncPlan(reg.records, state.tid, desired, people.map(x => x.email), state.regDate || reg.today);
+    for (const o of ops) {
+      if (o.op === 'add') await regApi('POST', 'records', o.record);
+      else if (o.op === 'update') await regApi('PUT', 'records/' + o.id, o.patch);
+      else await regApi('DELETE', 'records/' + o.id);
+    }
+    if (ops.length) await regLoad();
+    return ops.length > 0;
+  }
+  // Refresh views that show register data, but never while the host is typing.
+  // changed: the register changed (Setup only re-renders then, to keep its marks current).
+  function afterSync(changed) {
+    renderTabs();
+    const a = document.activeElement;
+    const typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+    if (!typing && (['data', 'absences'].includes(state.ui.tab) || (changed && state.ui.tab === 'setup'))) render();
+  }
+  // Check-in row: "+ e-mail" for an absent player without e-mail (needed to register), ✓ when registered.
+  function regMarks(u, st) {
+    if (!reg.available || !ABSENT_KINDS[st]) return null;
+    return u.members.map(pid => {
+      const email = ((contacts[pid] || {}).email || '').toLowerCase();
+      if (!email) {
+        return el('button', { class: 'mail-add', title: T('reg.addEmailTitle'), onclick: () => act(() => addEmail(pid)) }, T('reg.addEmail'));
+      }
+      const done = reg.records.some(r => r.tournamentId === state.tid && r.email === email);
+      return done ? el('span', { class: 'reg-ok', title: T('reg.registeredTitle', { email }) }, T('reg.registered')) : null;
     });
   }
-  function saveRegister() {
-    if (!registerLoaded && !confirm(T('abs.confirmNoMaster'))) return;
-    const cutoff = new Date(); cutoff.setFullYear(cutoff.getFullYear() - 1);
-    const added = Abs.addAbsences(register, absentPeople(), tournamentDate());
-    const merged = Abs.prune(added, cutoff.toISOString().slice(0, 10));
-    const dropped = added.length - merged.length;
-    register = merged;
-    const blob = new Blob([Abs.serialize(merged)], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = el('a', { href: url, download: 'absentees-master.csv' });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice('info', T('abs.saved', { n: merged.length }) + (dropped ? ' ' + T('abs.pruned', { n: dropped }) : ''));
+  function addEmail(pid) {
+    const p = state.players.find(x => x.id === pid);
+    const v = prompt(T('reg.emailPrompt', { name: p.name }), '');
+    if (v == null) return;
+    const email = v.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) return setNotice('error', T('reg.emailInvalid'));
+    contacts[pid] = Object.assign({ fullName: p.name }, contacts[pid], { email });
+    saveContacts();
   }
-  // Several files at once (e.g. "conflicted copy" files from the shared drive) are merged: union of dates.
-  function loadRegister(texts) {
-    try { register = texts.reduce((acc, t) => Abs.merge(acc, Abs.parse(t)), register); } catch (e) { return setNotice('error', T('abs.badFile')); }
-    registerLoaded = true;
-    setNotice('info', T('abs.loaded', { n: register.length }));
+  // One-time import of the old absentees-master.csv (all its entries were Americano no-shows).
+  async function importLegacy(texts) {
+    let old = [];
+    try { old = texts.reduce((acc, t) => Abs.merge(acc, Abs.parse(t)), []); } catch (e) { setNotice('error', T('abs.badFile')); return render(); }
+    await regLoad();
+    const { records, skipped } = Rg.fromLegacy(old, reg.records);
+    try {
+      for (const r of records) await regApi('POST', 'records', r);
+      setNotice('info', T('reg.imported', { n: records.length }) + (skipped ? ' ' + T('reg.importSkipped', { n: skipped }) : ''));
+    } catch (e) { setNotice('error', T('reg.syncFailed', { msg: e.message })); }
+    await regLoad();
+    render();
+  }
+  // Short status line used on the Data and Absences tabs.
+  function regStatus() {
+    if (reg.available === null) return el('p', { class: 'muted' }, T('reg.checking'));
+    if (!reg.available || reg.error) {
+      return el('div', { class: 'notice error' }, reg.error || T('reg.unavailable'), ' ',
+        el('button', { onclick: () => { reg.error = null; regLoad().then(() => { scheduleSync(); render(); }); } }, T('reg.retry')));
+    }
+    return reg.warning ? el('div', { class: 'notice info' }, reg.warning) : null;
   }
   function absenteesSection() {
-    const regFile = el('input', { type: 'file', accept: '.csv,text/csv', multiple: 'multiple', hidden: true,
-      onchange: e => { const fs = Array.from(e.target.files); if (fs.length) Promise.all(fs.map(f => f.text())).then(ts => act(() => loadRegister(ts))); } });
-    // Preview counts as they would be after saving (register + this tournament's absentees).
-    const people = absentPeople();
-    const preview = Abs.addAbsences(register, people, tournamentDate());
-    const keys = new Set(people.map(Abs.keyOf));
-    const rows = preview.filter(r => keys.has(r.key)).map(r => {
-      const flag = Abs.flag(r);
-      const first = r.fullName.split(' ')[0];
-      return el('div', { class: 'row abs-row' },
-        el('strong', {}, r.fullName), el('span', { class: 'muted' }, T('abs.count', { n: Abs.count(r) })),
-        r.email ? null : el('span', { class: 'muted' }, T('abs.noContact')),
-        flag === 'inquiry' && r.email ? el('a', { class: 'link', href: Abs.mailto(r.email, T('abs.mailSubject'),
-          T('abs.mailBody', { first, date: tournamentDate() })) }, T('abs.inquiry')) : null,
-        flag === 'review' ? el('span', { class: 'danger' }, T('abs.review')) : null);
-    });
+    const legacy = el('input', { type: 'file', accept: '.csv,text/csv', multiple: 'multiple', hidden: true,
+      onchange: e => { const fs = Array.from(e.target.files); if (fs.length) Promise.all(fs.map(f => f.text())).then(importLegacy); } });
     return section(T('abs.title'),
-      el('p', { class: 'muted' }, T('abs.hint')),
-      el('p', { class: registerLoaded ? 'muted' : 'danger' }, registerLoaded ? T('abs.masterOk', { n: register.length }) : T('abs.masterMissing')),
-      rows.length ? el('div', {}, rows) : el('p', { class: 'muted' }, T('abs.none')),
+      el('p', { class: 'muted' }, T('reg.dataHint')),
+      regStatus(),
       el('div', { class: 'row' },
-        el('button', { onclick: () => regFile.click() }, T('abs.load')), regFile,
-        el('button', { onclick: () => act(saveRegister) }, T('abs.save')),
-        el('button', { class: 'danger', onclick: () => act(() => {
-          if (confirm(T('abs.confirmClear'))) { clearContacts(); register = []; registerLoaded = false; }
-        }) }, T('abs.clear'))));
+        reg.available ? el('button', { onclick: () => legacy.click() }, T('reg.importLegacy')) : null, legacy,
+        el('button', { class: 'danger', onclick: () => act(() => { if (confirm(T('abs.confirmClear'))) clearContacts(); }) }, T('abs.clear'))));
   }
 
   views.data = () => {
@@ -1211,4 +1268,5 @@
 
   render();
   maybeTour();
+  regLoad().then(() => { if (reg.available) scheduleSync(); afterSync(true); });
 })();
