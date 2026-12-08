@@ -14,7 +14,7 @@ Everything is saved automatically on the reception PC. You never load or save fi
 ## Open matches
 1. Go to the **Absences** tab.
 2. Fill in the form from PadelOS: date, time, court, the kind, name, e-mail, note, your initials. Kinds:
-   **No-show** (did not come), **Late** (arrived late), **Other** (anything else that disturbed the game; a note is required).
+   **No-show** (did not come) or **Late** (arrived late).
    Start typing a name: known players are suggested and their e-mail is filled in.
 3. Click **Register**. Made a mistake? Click **Edit** in *Recently registered* (or in the overview): the row
    opens as a small form; change it and click **Save** (Enter), or **Cancel** (Esc). **Remove** deletes it.
@@ -25,7 +25,7 @@ Everything is saved automatically on the reception PC. You never load or save fi
 - **3, 4 or 5 no-shows**: click **Draft e-mail to management** (José and Friso), send it, then click **Done**.
   Management contacts the player; from 4 no-shows blocking is advised (done in PadelOS).
 
-Only no-shows count, over the last 12 months, Americano and open matches together. Late, Late cancel and Other are
+Only no-shows count, over the last 12 months, Americano and open matches together. Late and Late cancel are
 visible in the overview (and in Excel) but never count. The **Overview per person** shows everyone; click a name to see all their absences.
 
 ## Excel

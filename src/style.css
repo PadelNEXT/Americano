@@ -351,7 +351,6 @@ tr.prow:hover td, tr.prow.open td { background: var(--brand-soft); }
 .kind-no-show { background: var(--danger-bg); color: var(--danger-text); }
 .kind-late-cancel { background: var(--warn-bg); color: var(--warn-text); }
 .kind-late { background: var(--warn-bg); color: var(--warn-text); }
-.kind-other { background: var(--silver); color: var(--text); }
 .pstat-first { background: var(--warn-bg); color: var(--warn-text); }
 .pstat-management, .pstat-block { background: var(--danger-bg); color: var(--danger-text); font-weight: 600; }
 .abs-filters { margin-bottom: 8px; }

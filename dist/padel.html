@@ -358,7 +358,6 @@ tr.prow:hover td, tr.prow.open td { background: var(--brand-soft); }
 .kind-no-show { background: var(--danger-bg); color: var(--danger-text); }
 .kind-late-cancel { background: var(--warn-bg); color: var(--warn-text); }
 .kind-late { background: var(--warn-bg); color: var(--warn-text); }
-.kind-other { background: var(--silver); color: var(--text); }
 .pstat-first { background: var(--warn-bg); color: var(--warn-text); }
 .pstat-management, .pstat-block { background: var(--danger-bg); color: var(--danger-text); font-weight: 600; }
 .abs-filters { margin-bottom: 8px; }
@@ -565,13 +564,12 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       'status.absent': 'Absent',
       'status.latecancel': 'Late cancel',
       'absn.formTitle': 'Register an open-match incident',
-      'absn.formHint': 'Fill in from PadelOS. Start typing a name to pick a known player (fills in the e-mail). Only no-shows count towards the e-mails; Late and Other are tracked. Other needs a note.',
+      'absn.formHint': 'Fill in from PadelOS. Start typing a name to pick a known player (fills in the e-mail). Only no-shows count towards the e-mails; Late is tracked.',
       'absn.date': 'Date', 'absn.time': 'Time', 'absn.court': 'Court', 'absn.kind': 'Kind', 'absn.type': 'Type',
       'absn.name': 'Name', 'absn.email': 'E-mail', 'absn.note': 'Note', 'absn.host': 'Host',
       'absn.namePh': 'Full name', 'absn.hostPh': 'Initials',
-      'absn.noShow': 'No-show', 'absn.late': 'Late', 'absn.lateCancel': 'Late cancel', 'absn.other': 'Other',
-      'absn.lates': 'Late', 'absn.others': 'Other', 'absn.editing': 'Edit',
-      'absn.errNote': 'Add a note: what happened?',
+      'absn.noShow': 'No-show', 'absn.late': 'Late', 'absn.lateCancel': 'Late cancel',
+      'absn.lates': 'Late', 'absn.editing': 'Edit',
       'absn.americano': 'Americano', 'absn.open': 'Open match',
       'absn.add': 'Register', 'absn.saveEdit': 'Save', 'absn.cancelEdit': 'Cancel', 'absn.edit': 'Edit',
       'absn.errName': 'Name is required.',
@@ -1723,8 +1721,8 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 </script>
 <script>/* Padel Americano — absence register logic (pure, no DOM, no storage). Used by the app and tools/store.js.
-   Record: {id, date, time, court, source: americano|open, kind: no-show|late|late-cancel|other, name, email, note, host,
-   tournamentId}. Only no-shows count (late, late cancel and other are tracked, never counted); window = last 12 months; counter is never reset. */
+   Record: {id, date, time, court, source: americano|open, kind: no-show|late|late-cancel, name, email, note, host,
+   tournamentId}. Only no-shows count (late and late cancel are tracked, never counted); window = last 12 months; counter is never reset. */
 (function (root) {
   'use strict';
   const LEVELS = [3, 4, 5];                     // management is informed at each of these counts
@@ -1742,12 +1740,11 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     const map = new Map();
     for (const r of records.filter(x => x.date >= cut).slice().sort(byDate)) {
       let p = map.get(r.email);
-      if (!p) { p = { email: r.email, name: r.name, records: [], noShows: 0, late: 0, lateCancels: 0, other: 0, americano: 0, open: 0 }; map.set(r.email, p); }
+      if (!p) { p = { email: r.email, name: r.name, records: [], noShows: 0, late: 0, lateCancels: 0, americano: 0, open: 0 }; map.set(r.email, p); }
       p.name = r.name;                          // latest name wins
       p.records.push(r);
       if (r.kind === 'no-show') p.noShows++;
       else if (r.kind === 'late') p.late++;
-      else if (r.kind === 'other') p.other++;
       else p.lateCancels++;
       if (r.source === 'americano') p.americano++; else p.open++;
     }
@@ -3254,19 +3251,18 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
   const lastHost = () => { try { return localStorage.getItem(HOST_KEY) || ''; } catch (e) { return ''; } };
   const absUi = { form: null, editId: null, editIn: null, draft: null, q: '', source: 'all', onlyNoShows: false, open: null, t: null };
   const blankForm = keep => ({ date: (keep && keep.date) || reg.today, time: '', court: '', kind: 'no-show', name: '', email: '', note: '', host: lastHost() });
-  const KIND_KEYS = { 'no-show': 'absn.noShow', late: 'absn.late', 'late-cancel': 'absn.lateCancel', other: 'absn.other' };
-  const FORM_KINDS = ['no-show', 'late', 'other'];          // open matches; Late cancel stays for check-in and old records
-  const EDIT_KINDS = ['no-show', 'late', 'late-cancel', 'other'];
-  const kindLabel = k => T(KIND_KEYS[k] || 'absn.other');
+  const KIND_KEYS = { 'no-show': 'absn.noShow', late: 'absn.late', 'late-cancel': 'absn.lateCancel' };
+  const FORM_KINDS = ['no-show', 'late'];          // open matches; Late cancel stays for check-in and old records
+  const EDIT_KINDS = ['no-show', 'late', 'late-cancel'];
+  const kindLabel = k => T(KIND_KEYS[k] || 'absn.lateCancel');
   const sourceLabel = s => T(s === 'americano' ? 'absn.americano' : 'absn.open');
   const fmtDate = iso => { const [y, m, d] = iso.split('-'); return `${d}-${m}-${y}`; };
 
   // Returns an error text, or null when the absence can be saved.
   function absenceError(f) {
-    f.email = f.email.trim().toLowerCase(); f.name = norm(f.name); f.note = norm(f.note);
+    f.email = f.email.trim().toLowerCase(); f.name = norm(f.name);
     if (!f.name) return T('absn.errName');
     if (!EMAIL_RE.test(f.email)) return T('reg.emailInvalid');
-    if (f.kind === 'other' && !f.note) return T('absn.errNote');
     return null;
   }
   async function submitAbsence() {
@@ -3405,10 +3401,10 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       body.push(el('tr', { class: 'prow' + (open ? ' open' : ''), onclick: () => { absUi.open = open ? null : p.email; render(); } },
         el('td', { class: 'nowrap strong' }, (open ? '▾ ' : '▸ ') + p.name), el('td', { class: 'muted' }, p.email),
         el('td', { class: 'num strong' }, String(p.noShows)), el('td', { class: 'num' }, String(p.late)),
-        el('td', { class: 'num' }, String(p.lateCancels)), el('td', { class: 'num' }, String(p.other)),
+        el('td', { class: 'num' }, String(p.lateCancels)),
         el('td', { class: 'num' }, String(p.americano)), el('td', { class: 'num' }, String(p.open)),
         el('td', { class: 'nowrap' }, fmtDate(p.last)), el('td', {}, personStatus(p))));
-      if (open) body.push(el('tr', { class: 'pdetail' }, el('td', { colspan: 10 },
+      if (open) body.push(el('tr', { class: 'pdetail' }, el('td', { colspan: 9 },
         el('table', { class: 'abs-table inner' }, recordHead(), p.records.slice().reverse().map(r => recordRow(r, 'overview'))))));
     }
     const refocus = () => { const s = document.querySelector('.abs-filters input[type=search]'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } };
@@ -3422,8 +3418,8 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       el('span', { class: 'muted' }, T('absn.peopleCount', { n: people.length, total: all.length })));
     return section(T('absn.overview'), el('p', { class: 'muted' }, T('absn.overviewHint')), filters,
       people.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'abs-table people' },
-        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lates', 'absn.lateCancels', 'absn.others', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map((k, i) =>
-          el('th', { class: i >= 2 && i <= 7 ? 'num' : null }, T(k)))),
+        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lates', 'absn.lateCancels', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map((k, i) =>
+          el('th', { class: i >= 2 && i <= 6 ? 'num' : null }, T(k)))),
         body)) : el('p', { class: 'muted' }, T('absn.none')));
   }
 

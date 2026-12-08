@@ -1323,19 +1323,18 @@
   const lastHost = () => { try { return localStorage.getItem(HOST_KEY) || ''; } catch (e) { return ''; } };
   const absUi = { form: null, editId: null, editIn: null, draft: null, q: '', source: 'all', onlyNoShows: false, open: null, t: null };
   const blankForm = keep => ({ date: (keep && keep.date) || reg.today, time: '', court: '', kind: 'no-show', name: '', email: '', note: '', host: lastHost() });
-  const KIND_KEYS = { 'no-show': 'absn.noShow', late: 'absn.late', 'late-cancel': 'absn.lateCancel', other: 'absn.other' };
-  const FORM_KINDS = ['no-show', 'late', 'other'];          // open matches; Late cancel stays for check-in and old records
-  const EDIT_KINDS = ['no-show', 'late', 'late-cancel', 'other'];
-  const kindLabel = k => T(KIND_KEYS[k] || 'absn.other');
+  const KIND_KEYS = { 'no-show': 'absn.noShow', late: 'absn.late', 'late-cancel': 'absn.lateCancel' };
+  const FORM_KINDS = ['no-show', 'late'];          // open matches; Late cancel stays for check-in and old records
+  const EDIT_KINDS = ['no-show', 'late', 'late-cancel'];
+  const kindLabel = k => T(KIND_KEYS[k] || 'absn.lateCancel');
   const sourceLabel = s => T(s === 'americano' ? 'absn.americano' : 'absn.open');
   const fmtDate = iso => { const [y, m, d] = iso.split('-'); return `${d}-${m}-${y}`; };
 
   // Returns an error text, or null when the absence can be saved.
   function absenceError(f) {
-    f.email = f.email.trim().toLowerCase(); f.name = norm(f.name); f.note = norm(f.note);
+    f.email = f.email.trim().toLowerCase(); f.name = norm(f.name);
     if (!f.name) return T('absn.errName');
     if (!EMAIL_RE.test(f.email)) return T('reg.emailInvalid');
-    if (f.kind === 'other' && !f.note) return T('absn.errNote');
     return null;
   }
   async function submitAbsence() {
@@ -1474,10 +1473,10 @@
       body.push(el('tr', { class: 'prow' + (open ? ' open' : ''), onclick: () => { absUi.open = open ? null : p.email; render(); } },
         el('td', { class: 'nowrap strong' }, (open ? '▾ ' : '▸ ') + p.name), el('td', { class: 'muted' }, p.email),
         el('td', { class: 'num strong' }, String(p.noShows)), el('td', { class: 'num' }, String(p.late)),
-        el('td', { class: 'num' }, String(p.lateCancels)), el('td', { class: 'num' }, String(p.other)),
+        el('td', { class: 'num' }, String(p.lateCancels)),
         el('td', { class: 'num' }, String(p.americano)), el('td', { class: 'num' }, String(p.open)),
         el('td', { class: 'nowrap' }, fmtDate(p.last)), el('td', {}, personStatus(p))));
-      if (open) body.push(el('tr', { class: 'pdetail' }, el('td', { colspan: 10 },
+      if (open) body.push(el('tr', { class: 'pdetail' }, el('td', { colspan: 9 },
         el('table', { class: 'abs-table inner' }, recordHead(), p.records.slice().reverse().map(r => recordRow(r, 'overview'))))));
     }
     const refocus = () => { const s = document.querySelector('.abs-filters input[type=search]'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } };
@@ -1491,8 +1490,8 @@
       el('span', { class: 'muted' }, T('absn.peopleCount', { n: people.length, total: all.length })));
     return section(T('absn.overview'), el('p', { class: 'muted' }, T('absn.overviewHint')), filters,
       people.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'abs-table people' },
-        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lates', 'absn.lateCancels', 'absn.others', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map((k, i) =>
-          el('th', { class: i >= 2 && i <= 7 ? 'num' : null }, T(k)))),
+        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lates', 'absn.lateCancels', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map((k, i) =>
+          el('th', { class: i >= 2 && i <= 6 ? 'num' : null }, T(k)))),
         body)) : el('p', { class: 'muted' }, T('absn.none')));
   }
 
