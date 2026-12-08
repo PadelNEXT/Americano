@@ -53,7 +53,7 @@ if (fp) {
     if (!hex(v)) throw new Error(`Floorplan court ${c} colour must be a hex colour`);
   }
 }
-const themeJs = { name: theme.name || 'generic', clubName: theme.clubName || '', title: theme.title || '', logos, floorplan: fp, compactPalette: palette };
+const themeJs = { name: theme.name || 'generic', clubName: theme.clubName || '', title: theme.title || '', website: theme.website || '', logos, floorplan: fp, compactPalette: palette };
 const title = theme.title || require('./src/strings.js').t('app.title');
 
 let html = read('index.template.html');

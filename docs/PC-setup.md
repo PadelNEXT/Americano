@@ -17,7 +17,7 @@ PC (127.0.0.1), so the personal data never goes over the club network.
 1. Log in as **Receptie**.
 2. Install **Node.js LTS** (nodejs.org) and **Git for Windows** (git-scm.com), with the default options.
 3. Open *Command Prompt* and run:
-   `git clone https://github.com/lannguyen09/Americano.git C:\PadelApps\Americano`
+   `git clone https://github.com/PadelNEXT/Americano.git C:\PadelApps\Americano`
 4. Double-click `C:\PadelApps\Americano\tools\windows\install.cmd`. This:
    - creates `C:\PadelData`;
    - puts **Padel Americano** and **Update Padel Americano** on the desktop;
@@ -36,13 +36,17 @@ PC (127.0.0.1), so the personal data never goes over the club network.
 
 ## 3. Excel overview for management (one-time, ±2 minutes)
 Excel reads the CSV copies with Power Query, which does not lock the files.
+The CSV files are created with the first registered absence. Before that, register a test absence on the
+Absences tab and remove it again.
 1. Open an empty workbook in Excel and save it as `C:\PadelData\Overzicht.xlsx`.
 2. *Data > Get Data > From File > From Text/CSV* (NL: *Gegevens > Gegevens ophalen > Uit bestand > Van tekst/CSV*).
 3. Choose `C:\PadelData\people.csv`. Check: *File origin* **65001: Unicode (UTF-8)**, *Delimiter* **Semicolon**. Click **Load**.
 4. Repeat steps 2–3 for `C:\PadelData\absences.csv` (it lands on a second sheet).
 5. For each query: *Data > Queries & Connections*, right-click the query > *Properties* >
-   tick **Refresh data when opening the file**.
-6. Save. From now on: open `Overzicht.xlsx` (or *Data > Refresh All*) to see the latest numbers.
+   tick **Refresh data when opening the file** and **Refresh every 5 minutes** (NL: *Gegevens vernieuwen bij het
+   openen van het bestand* and *Elke 5 minuten vernieuwen*).
+6. Save. From now on: open `Overzicht.xlsx` to see the latest numbers; while it is open it refreshes every
+   5 minutes (or right away with *Data > Refresh All*). The Absences tab shows when the CSV copies were last updated.
 
 Do **not** double-click `absences.csv` or `people.csv` to open them: Excel then locks them and the app shows a
 warning until Excel is closed (nothing is lost; `absences.json` stays the source of truth).

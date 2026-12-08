@@ -15,6 +15,9 @@ for (const bad of [{ date: '2026-02-30' }, { date: '20-11-2026' }, { time: '24:0
   assert.throws(() => S.cleanRecord({ ...base, ...bad }), JSON.stringify(bad));
 }
 assert.strictEqual(S.cleanRecord({ ...base, time: '19:30' }).time, '19:30');
+// manual flag: only literal true passes; kept on later updates
+assert.strictEqual(S.cleanRecord({ ...base, manual: true }).manual, true);
+assert.strictEqual(S.cleanRecord({ ...base, manual: 'yes' }).manual, undefined);
 
 // add / update / delete / mark
 let { data, record } = S.addRecord(S.emptyData(), base, now, 'r1');
@@ -25,6 +28,7 @@ assert.strictEqual(record.kind, 'late-cancel');
 assert.strictEqual(record.email, 'jan@x.nl');
 assert.throws(() => S.updateRecord(data, 'r1', { email: 'nope' }, now));
 assert.throws(() => S.updateRecord(data, 'zz', {}, now), /Not found/);
+assert.strictEqual(S.updateRecord(S.updateRecord(data, 'r1', { manual: true }, now).data, 'r1', { note: 'x' }, now).record.manual, true);
 ({ data } = S.markPerson(data, 'JAN@x.nl', 'notified', 3, now));
 ({ data } = S.markPerson(data, 'jan@x.nl', 'notified', 3, now));     // same level once
 ({ data } = S.markPerson(data, 'jan@x.nl', 'mailed', null, now));
@@ -52,6 +56,7 @@ assert.ok(csv.includes('"a;b"'));
 // files: config template, atomic JSON + backup + CSV, reload, corrupt file not overwritten
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'padel-store-'));
 const db = S.open(dir);
+assert.deepStrictEqual(db.csv(), { at: null, locked: [] });
 assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')), { managers: [] });
 fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ managers: ['a@x.nl', 'bad'] }));
 assert.deepStrictEqual(db.config().managers, ['a@x.nl']);
@@ -63,6 +68,16 @@ assert.ok(fs.readFileSync(path.join(dir, 'absences.csv'), 'utf8').includes('f2')
 const pc = fs.readFileSync(path.join(dir, 'people.csv'), 'utf8').split('\r\n');
 assert.strictEqual(pc[0], '\ufeffname;email;noShows;lateCancels;americano;open;last;status;firstMailAt;managementNotified');
 assert.strictEqual(pc[1], 'Jan de Vries;jan@x.nl;2;0;0;2;2026-11-20;no-show;;');
+// CSV status: time of last complete write; a locked file is reported and keeps the old time
+const at = db.csv().at;
+assert.ok(at);
+assert.ok(S.open(dir).csv().at, 'time from file after restart');
+fs.rmSync(path.join(dir, 'people.csv')); fs.mkdirSync(path.join(dir, 'people.csv'));   // unwritable, like an Excel lock
+assert.ok(/people\.csv/.test(db.save(db.get(), '2026-12-02')));
+assert.deepStrictEqual(db.csv(), { at, locked: ['people.csv'] });
+fs.rmdirSync(path.join(dir, 'people.csv'));
+assert.strictEqual(db.save(db.get(), '2026-12-02'), null);
+assert.deepStrictEqual(db.csv().locked, []);
 fs.writeFileSync(path.join(dir, 'absences.json'), '{broken');
 assert.throws(() => S.open(dir));
 fs.rmSync(dir, { recursive: true, force: true });

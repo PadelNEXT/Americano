@@ -53,6 +53,10 @@ assert.deepStrictEqual(ops, [
 ]);
 assert.deepStrictEqual(R.syncPlan(reg, 't1', [{ email: 'a@x.nl', name: 'A', kind: 'no-show' }, { email: 'b@x.nl', name: 'B', kind: 'no-show' }], ['a@x.nl'], 'x'), []);
 assert.deepStrictEqual(R.syncPlan(reg, 't1', [], [], 'x'), []);                  // contacts cleared: nothing deleted
+// hand-edited record: no update, no delete, no duplicate add
+const man = [rec({ id: 'm1', source: 'americano', tournamentId: 't1', email: 'a@x.nl', name: 'Anna', kind: 'late-cancel', manual: true })];
+assert.deepStrictEqual(R.syncPlan(man, 't1', [{ email: 'a@x.nl', name: 'A', kind: 'no-show' }], ['a@x.nl'], 'x'), []);
+assert.deepStrictEqual(R.syncPlan(man, 't1', [], ['a@x.nl'], 'x'), []);
 
 // legacy import: one record per date, dedupe, skip without e-mail
 const leg = R.fromLegacy([{ fullName: 'Jan', email: 'jan@x.nl', dates: ['2026-11-01', '2026-11-08'] }, { fullName: 'Kim', email: '', dates: ['2026-11-01'] }],

@@ -32,6 +32,7 @@
     return {
       version: 1, mode: 'americano', seed: 1, numRounds: 6, started: false, nextId: 0,
       tid: newTid(), regDate: null,   // tournament id + date for the absence register
+      eventName: '', finished: false, finishedAt: null,   // report header; Finish locks rounds and setup
       groups: [], players: [], teams: [], clubCourts: THEME.floorplan ? THEME.floorplan.rows * THEME.floorplan.cols : 12,
       courts: [], courtMap: null, courtAssignment: {}, rounds: [],
       ui: { tab: 'setup', roundIdx: 0, rankFilter: 'group', roundsView: 'floorplan' },
@@ -59,7 +60,7 @@
   function clearContacts() { contacts = {}; try { localStorage.removeItem(CONTACTS_KEY); } catch (e) { /* ignore */ } }
   // Absence register on the local server (reception PC, SPEC_v3). available: null = not checked yet,
   // false = no server (e.g. GitHub Pages: register features hidden), true = connected.
-  const reg = { available: null, records: [], people: {}, managers: [], today: '', error: null, warning: null };
+  const reg = { available: null, records: [], people: {}, managers: [], today: '', error: null, warning: null, csv: null };
   let syncTimer = null;
   let syncChain = Promise.resolve();
 
@@ -148,9 +149,9 @@
   }
   const confirmedCount = () => S.confirmedPrefix(state.rounds || []).length;
   // Mode, courts and groups: editable before start, or in "Edit setup" while nothing is confirmed.
-  const courtsLocked = () => state.started && (!editing || confirmedCount() > 0);
+  const courtsLocked = () => state.finished || (state.started && (!editing || confirmedCount() > 0));
   // Players and number of rounds: editable before start, or in "Edit setup".
-  const setupLocked = () => state.started && !editing;
+  const setupLocked = () => state.finished || (state.started && !editing);
   function newSeed() { return (Date.now() % 2147483646) + 1; }
 
   function regenerate() {
@@ -318,6 +319,10 @@
         if (i >= 0) { const r = left.splice(i, 1)[0]; if (r.email || r.fullName !== r.name) contacts[p.id] = { fullName: r.fullName, email: r.email }; }
       });
       saveContacts();
+      // Tell the host how many e-mail addresses came in (needed to register Americano absences).
+      const cols = N.contactColumns(raw);
+      if (cols && !cols.email) setNotice('error', T('import.noEmailCol', { cols: cols.head.filter(Boolean).join(', ') }));
+      else if (cols) setNotice('info', T('import.emails', { n: people.length, m: people.filter(r => r.email).length }));
     });
     reader.readAsText(file);
   }
@@ -413,6 +418,7 @@
   function restart() {
     if (!confirm(T('confirm.restart'))) return;
     state = S.restartTournament(state);
+    state.finished = false; state.finishedAt = null;
     state.ui.roundIdx = 0;
     editing = false; selected = null;
     setNotice('info', T('info.restarted'));
@@ -571,7 +577,9 @@
     const nConf = confirmedCount();
     const errs = startErrors();
     const wrap = el('div', { class: 'setup' });
-    if (state.started) {
+    if (state.finished) {
+      wrap.append(finishedBanner());
+    } else if (state.started) {
       const why = !editing ? T('banner.locked')
         : nConf ? T(nConf > 1 ? 'banner.lockedConfirmedN' : 'banner.lockedConfirmed1', { n: nConf }) + T('banner.lockedRest')
         : T('banner.free');
@@ -585,6 +593,11 @@
           el('button', { class: 'danger', onclick: () => act(newTournament) }, T('banner.new')))));
     }
     if (notice) wrap.append(el('div', { class: 'notice ' + notice.kind }, notice.text));
+    const eventCard = section(T('setup.event'), help('help.event'),
+      el('input', { class: 'event-name', value: state.eventName || '', maxlength: 80, placeholder: T('setup.eventPh'),
+        onchange: e => act(() => { state.eventName = norm(e.target.value); }) }));
+    eventCard.classList.add('event-card');
+    wrap.append(eventCard);
 
     const modeBtn = (m, label, sub) => el('button', {
       class: 'opt' + (state.mode === m ? ' active' : ''), disabled: locked && state.mode !== m,
@@ -631,6 +644,8 @@
           el('button', { class: 'primary', disabled: errs.length > 0, onclick: () => act(start) }, T('setup.startBtn')),
           el('button', { onclick: () => act(loadDemo) }, T('setup.loadDemo')))));
     }
+    // Finished: everything below the banner and the event name is read-only (Reopen on the banner).
+    if (state.finished) Array.from(wrap.children).filter(n => !n.matches('.banner, .notice, .event-card')).forEach(n => n.setAttribute('inert', ''));
     return wrap;
   };
 
@@ -865,6 +880,7 @@
         el('button', { class: 'link danger', onclick: () => unlockCurrent(idx) }, T('rounds.unlock'))));
     }
     const msg = notice && state.ui.tab === 'rounds' ? el('div', { class: 'notice ' + notice.kind }, notice.text) : null;
+    if (state.finished) tools = finishedBanner();
 
     const uname = u => u.members.map(name).join(' / ');
     const lateButtons = (m, short) => (m.pending && editable ? el('div', { class: 'late-actions' }, unitsWith(m.late).map(u => [
@@ -916,7 +932,8 @@
         el('span', { class: 'rest-label' }, g.name),
         ids.map(id => pname(id, 'chip')), late.map(lateChip))) : el('p', { class: 'muted' }, T('rounds.nobodyRests')));
 
-    return el('div', { class: 'rounds' }, bar, title, msg, tools, lapsed, cards, resting);
+    const body = el('div', { inert: state.finished ? '' : null }, lapsed, cards, resting);
+    return el('div', { class: 'rounds' }, bar, title, msg, tools, body);
   };
 
   const notStarted = () => el('div', { class: 'card empty' }, T('rounds.empty'));
@@ -1005,27 +1022,150 @@
     const f = state.ui.rankFilter === 'all' ? 'all' : 'group';
     const bar = el('div', { class: 'row rank-bar' }, [['group', T('rank.perGroup')], ['all', T('rank.all')]].map(([k, label]) =>
       el('button', { class: f === k ? 'active' : '', onclick: () => act(() => { state.ui.rankFilter = k; }) }, label)));
-    bar.append(el('button', { class: 'primary final-btn', onclick: () => { finalOpen = true; render(); } }, T('rank.final')));
+    bar.append(el('button', { class: 'primary final-btn', onclick: openReveal }, T('rank.final')),
+      state.finished
+        ? el('button', { onclick: printReport }, pdfLabel())
+        : el('button', { onclick: () => { act(finishTournament); if (state.finished) printReport(); } }, T('finish.btn')));
     const tables = f === 'all'
       ? [rankTable(T('rank.allGroups'), null, R.computeRankings(state, null))]
       : state.groups.map(g => rankTable(g.name, g.color, R.computeRankings(state, g.id)));
-    return el('div', { class: 'rankings' }, bar, tables, finalOpen ? finalStandings() : null);
+    return el('div', { class: 'rankings' }, state.finished ? finishedBanner() : null, bar, tables, finalOpen ? finalStandings() : null);
   };
+
+  // What the reveal, the final standings and the PDF show: the groups separately, or all groups combined
+  // (follows the Per group / All switch on the Rankings tab).
+  const rankAll = () => state.ui.rankFilter === 'all';
+  function standingSets() {
+    if (rankAll()) return [{ id: null, name: T('rank.allGroups'), color: null, all: true, rows: R.computeRankings(state, null) }];
+    return state.groups.map(g => ({ id: g.id, name: g.name, color: g.color, all: false, rows: R.computeRankings(state, g.id) }));
+  }
+  const pdfLabel = () => T('finish.pdf', { scope: T(rankAll() ? 'finish.scopeAll' : 'finish.scopeGroups') });
+
+  // ---------- Finish tournament: lock + A4 report (Save as PDF from the print dialog) ----------
+  const localISO = () => { const d = new Date(), p2 = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+  const dmy = iso => { const [y, m, d] = String(iso).split('-'); return `${d}-${m}-${y}`; };
+  function finishTournament() {
+    if (!confirm(T('finish.confirm'))) return;
+    state.finished = true; state.finishedAt = localISO();
+    editing = false; selected = null;
+  }
+  function finishedBanner() {
+    return el('div', { class: 'banner finished' },
+      el('div', {}, el('strong', {}, T('finish.banner')), el('span', { class: 'muted' }, ' — ' + T('finish.bannerHint'))),
+      el('div', { class: 'row' },
+        el('button', { onclick: printReport }, pdfLabel()),
+        el('button', { onclick: () => act(() => { if (confirm(T('finish.confirmReopen'))) { state.finished = false; state.finishedAt = null; } }) }, T('finish.reopen')),
+        el('button', { class: 'danger', onclick: () => act(newTournament) }, T('banner.new'))));
+  }
+  function podiumBlocks(rows, shown, fresh) {
+    return [2, 1, 3].map(p => {
+      const who = rows.filter(r => r.rank === p);
+      const on = shown(p) && who.length;
+      return el('div', { class: `pod pod${p}` + (who.length ? '' : ' empty') },
+        el('div', { class: 'pod-names' + (on && fresh(p) ? ' rise' : '') },
+          on ? who.map(r => el('div', { class: 'pod-name', title: r.name }, r.name)) : who.length ? el('div', { class: 'pod-q' }, '?') : null,
+          on ? el('div', { class: 'pod-stat' }, T('reveal.stat', { won: who[0].won, diff: (who[0].diff > 0 ? '+' : '') + who[0].diff })) : null),
+        el('div', { class: 'pod-block' }, String(p)));
+    });
+  }
+  function finishReport() {
+    const date = state.finishedAt || localISO();
+    const diff = d => (d > 0 ? '+' + d : String(d));
+    const gm = new Map(state.groups.map(g => [g.id, g]));
+    return el('div', { class: 'print-report' }, standingSets().map(g => {
+      const rows = g.rows;
+      const cols = ['rank', isTeams() ? 'team' : 'name'].concat(g.all ? ['group'] : [], ['played', 'rested', 'won', 'lost', 'diff', 'wdl', 'avg']);
+      const nNum = g.all ? 3 : 2;
+      return el('section', { class: 'pr-page', style: gStyle(g.color) },
+        el('header', { class: 'pr-head' },
+          LOGOS.wordmark ? el('img', { class: 'pr-logo', src: LOGOS.wordmark, alt: THEME.clubName || '' }) : el('strong', { class: 'pr-club' }, THEME.clubName || ''),
+          el('div', { class: 'pr-title' },
+            el('h1', {}, state.eventName || T('report.title')),
+            el('p', {}, [T('rank.final'), dmy(date), THEME.clubName].filter(Boolean).join(' · ')))),
+        el('h2', { class: 'pr-group' }, g.all ? null : el('span', { class: 'swatch' }), g.name),
+        el('div', { class: 'podium pr-podium' }, podiumBlocks(rows, () => true, () => false)),
+        el('table', { class: 'pr-table' },
+          el('thead', {}, el('tr', {}, cols.map((k, i) => el('th', { class: i >= nNum ? 'num' : '' }, T('rank.' + k))))),
+          el('tbody', {}, rows.map(r => el('tr', { class: r.rank <= 3 ? 'top' + r.rank : '' },
+            el('td', {}, String(r.rank)), el('td', { class: 'strong' }, r.name),
+            g.all ? el('td', {}, el('span', { class: 'swatch', style: gStyle((gm.get(r.groupId) || {}).color) }), ' ' + r.group) : null,
+            el('td', { class: 'num' }, String(r.played)), el('td', { class: 'num' }, String(r.rested)),
+            el('td', { class: 'num strong' }, String(r.won)), el('td', { class: 'num' }, String(r.lost)),
+            el('td', { class: 'num' }, diff(r.diff)), el('td', { class: 'num' }, `${r.w}-${r.d}-${r.l}`),
+            el('td', { class: 'num' }, r.played ? r.avg.toFixed(1) : '—'))))),
+        el('footer', { class: 'pr-foot' }, [THEME.clubName, THEME.website].filter(Boolean).join(' · ')));
+    }));
+  }
+  function printReport() {
+    document.querySelectorAll('.print-report').forEach(n => n.remove());
+    const rep = finishReport();
+    document.body.append(rep);
+    const old = document.title;
+    // The PDF file name comes from the page title.
+    document.title = [THEME.title || T('app.title'), state.eventName, dmy(state.finishedAt || localISO())].filter(Boolean).join(' - ');
+    const done = () => { document.title = old; rep.remove(); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    window.print();
+  }
+
+  // ---------- Podium reveal (projector): per group 3rd → 2nd → 1st, then the full standings ----------
+  let reveal = null;   // { steps, i } while the overlay is open
+  function openReveal() {
+    const sets = standingSets();
+    reveal = { sets, steps: R.revealSteps(sets), i: 0 };
+    finalOpen = true;
+    if (document.activeElement) document.activeElement.blur();
+    render();
+  }
+  function revealGo(d) {
+    const n = reveal.i + d;
+    if (n < 0 || n >= reveal.steps.length) return;
+    reveal.i = n; render();
+  }
+  function closeFinal() { finalOpen = false; reveal = null; render(); }
+  const reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function confetti() {
+    const colors = ['#ffd23f', '#ff69b4', '#0047ab', '#2ec4b6', '#ff7f11', '#ffffff'];
+    const box = el('div', { class: 'confetti', 'aria-hidden': 'true' });
+    for (let i = 0; i < 80; i++) {
+      box.append(el('i', { style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};` +
+        `animation-delay:${(Math.random() * 0.6).toFixed(2)}s;animation-duration:${(1.8 + Math.random() * 0.9).toFixed(2)}s;` +
+        `transform:rotate(${Math.round(Math.random() * 360)}deg)` }));
+    }
+    setTimeout(() => box.remove(), 3500);
+    return box;
+  }
+  function podiumView(step) {
+    const g = reveal.sets.find(x => x.id === step.groupId);
+    const rows = g.rows;
+    const shown = p => step.upTo != null && p >= step.upTo;
+    return el('div', { class: 'final-overlay reveal', style: gStyle(g.color), role: 'dialog', 'aria-label': T('rank.final') },
+      el('div', { class: 'final-head' },
+        el('h1', {}, LOGOS.ring ? el('img', { class: 'ring', src: LOGOS.ring, alt: '' }) : null, g.all ? null : el('span', { class: 'swatch' }), g.name),
+        el('div', { class: 'row' },
+          el('button', { onclick: () => { reveal.i = reveal.steps.length - 1; render(); } }, T('reveal.skip')),
+          el('button', { class: 'final-close', 'aria-label': T('final.close'), title: T('final.close'), onclick: closeFinal }, '✕'))),
+      el('div', { class: 'podium' }, podiumBlocks(rows, shown, p => p === step.upTo)),
+      el('p', { class: 'reveal-hint muted' }, T('reveal.hint')),
+      step.upTo === 1 && !reducedMotion() ? confetti() : null);
+  }
 
   // Full-screen projector overlay: per group, top 3 highlighted. Esc or ✕ closes.
   let finalOpen = false;
   function finalStandings() {
-    const close = () => { finalOpen = false; render(); };
+    if (reveal && !reveal.steps[reveal.i].final) return podiumView(reveal.steps[reveal.i]);
+    const close = closeFinal;
     const diff = d => (d > 0 ? '+' + d : String(d));
-    const cols = state.groups.map(g => el('section', { class: 'fs-group', style: gStyle(g.color) },
+    const gm = new Map(state.groups.map(g => [g.id, g]));
+    const cols = standingSets().map(g => el('section', { class: 'fs-group' + (g.all ? ' all' : ''), style: gStyle(g.color) },
       el('h2', {}, g.name),
       el('table', { class: 'fs-table' },
         el('thead', {}, el('tr', {},
           el('th', { class: 'num' }, T('final.rank')), el('th', {}, T(isTeams() ? 'rank.team' : 'rank.name')),
           el('th', { class: 'num' }, T('rank.won')), el('th', { class: 'num' }, T('rank.diff')))),
-        el('tbody', {}, R.computeRankings(state, g.id).map(r => el('tr', { class: r.rank <= 3 ? `top top${r.rank}` : '' },
+        el('tbody', {}, g.rows.map(r => el('tr', { class: r.rank <= 3 ? `top top${r.rank}` : '' },
           el('td', { class: 'num' }, String(r.rank)),
-          el('td', { class: 'fs-name', title: r.name }, r.name),
+          el('td', { class: 'fs-name', title: r.name }, g.all ? el('span', { class: 'swatch', style: gStyle((gm.get(r.groupId) || {}).color) }) : null, g.all ? ' ' : null, r.name),
           el('td', { class: 'num strong' }, String(r.won)),
           el('td', { class: 'num' }, diff(r.diff))))))));
     return el('div', { class: 'final-overlay', role: 'dialog', 'aria-label': T('rank.final') },
@@ -1071,7 +1211,7 @@
   }
   function regLoad() {
     return regApi('GET', 'register').then(d => {
-      Object.assign(reg, { available: true, records: d.records, people: d.people, managers: d.managers, today: d.today, error: null });
+      Object.assign(reg, { available: true, records: d.records, people: d.people, managers: d.managers, today: d.today, csv: d.csv || null, error: null });
     }, () => { if (reg.available) reg.error = T('reg.offline'); else reg.available = false; });
   }
   // Players of this tournament whose e-mail we know.
@@ -1111,7 +1251,11 @@
   }
   // Check-in row: "+ e-mail" for an absent player without e-mail (needed to register), ✓ when registered.
   function regMarks(u, st) {
-    if (!reg.available || !ABSENT_KINDS[st]) return null;
+    if (!ABSENT_KINDS[st]) {   // not absent: ✉ shows whose e-mail is known (from the import or + e-mail)
+      return u.members.map(pid => (contacts[pid] || {}).email
+        ? el('span', { class: 'mail-ok', title: T('reg.hasEmail', { email: contacts[pid].email }) }, '✉') : null);
+    }
+    if (!reg.available) return null;
     return u.members.map(pid => {
       const email = ((contacts[pid] || {}).email || '').toLowerCase();
       if (!email) {
@@ -1150,7 +1294,18 @@
       return el('div', { class: 'notice error' }, reg.error || T('reg.unavailable'), ' ',
         el('button', { onclick: () => { reg.error = null; regLoad().then(() => { scheduleSync(); render(); }); } }, T('reg.retry')));
     }
-    return reg.warning ? el('div', { class: 'notice info' }, reg.warning) : null;
+    return csvStatus();
+  }
+  // Excel copies (absences.csv / people.csv): when they were last written, or which file Excel is blocking.
+  function csvStatus() {
+    const c = reg.csv;
+    if (!c) return reg.warning ? el('div', { class: 'notice info' }, reg.warning) : null;
+    if (c.locked.length) return el('div', { class: 'notice error' }, T('reg.csvLocked', { files: c.locked.join(', ') }));
+    if (!c.at) return el('p', { class: 'muted csv-status' }, T('reg.csvNone'));
+    const d = new Date(c.at), p2 = n => String(n).padStart(2, '0');
+    const time = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    const day = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    return el('p', { class: 'muted csv-status' }, T('reg.csvAt', { when: day === reg.today ? time : fmtDate(day) + ' ' + time }));
   }
   function absenteesSection() {
     const legacy = el('input', { type: 'file', accept: '.csv,text/csv', multiple: 'multiple', hidden: true,
@@ -1166,7 +1321,7 @@
   // ---------- Absences tab: open-match entry, recent entries, overview per person ----------
   const HOST_KEY = 'padel-americano-host';
   const lastHost = () => { try { return localStorage.getItem(HOST_KEY) || ''; } catch (e) { return ''; } };
-  const absUi = { form: null, editId: null, q: '', source: 'all', onlyNoShows: false, open: null, t: null };
+  const absUi = { form: null, editId: null, editIn: null, draft: null, q: '', source: 'all', onlyNoShows: false, open: null, t: null };
   const blankForm = keep => ({ date: (keep && keep.date) || reg.today, time: '', court: '', kind: 'no-show', name: '', email: '', note: '', host: lastHost() });
   const kindLabel = k => T(k === 'no-show' ? 'absn.noShow' : 'absn.lateCancel');
   const sourceLabel = s => T(s === 'americano' ? 'absn.americano' : 'absn.open');
@@ -1179,26 +1334,41 @@
     if (!EMAIL_RE.test(f.email)) return setNotice('error', T('reg.emailInvalid'));
     try { localStorage.setItem(HOST_KEY, f.host || ''); } catch (e) { /* ignore */ }
     try {
-      if (absUi.editId) await regApi('PUT', 'records/' + absUi.editId, f);
-      else await regApi('POST', 'records', Object.assign({ source: 'open' }, f));
+      await regApi('POST', 'records', Object.assign({ source: 'open' }, f));
       await regLoad();
       const p = Rg.summarize(reg.records, reg.people, reg.today).find(x => x.email === f.email);
-      setNotice('info', T(absUi.editId ? 'absn.updated' : 'absn.saved', { name: f.name, n: p ? p.noShows : 0 }));
-      absUi.form = blankForm(f); absUi.editId = null;
+      setNotice('info', T('absn.saved', { name: f.name, n: p ? p.noShows : 0 }));
+      absUi.form = blankForm(f);
     } catch (e) { setNotice('error', e.message); }
   }
   async function deleteAbsence(r) {
     if (!confirm(T('absn.confirmDelete', { name: r.name, date: fmtDate(r.date) }))) return;
     try { await regApi('DELETE', 'records/' + r.id); await regLoad(); setNotice('info', T('absn.deleted')); }
     catch (e) { setNotice('error', e.message); }
-    if (absUi.editId === r.id) { absUi.editId = null; absUi.form = blankForm(); }
+    if (absUi.editId === r.id) stopEdit();
   }
-  function editAbsence(r) {
-    absUi.editId = r.id;
-    absUi.form = { date: r.date, time: r.time || '', court: r.court || '', kind: r.kind, name: r.name, email: r.email, note: r.note || '', host: r.host || '' };
-    notice = null;
+  // Inline edit: one row at a time, in the table where Edit was clicked ('recent' or 'overview').
+  function startEdit(r, where) {
+    absUi.editId = r.id; absUi.editIn = where; notice = null;
+    absUi.draft = { date: r.date, time: r.time || '', court: r.court || '', kind: r.kind, name: r.name, email: r.email, note: r.note || '', host: r.host || '' };
     render();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const first = document.querySelector('tr.editing input');
+    if (first) first.focus();
+  }
+  function stopEdit() { absUi.editId = null; absUi.editIn = null; absUi.draft = null; }
+  async function saveEdit() {
+    const f = absUi.draft;
+    f.email = f.email.trim().toLowerCase(); f.name = norm(f.name);
+    if (!f.name) return setNotice('error', T('absn.errName'));
+    if (!EMAIL_RE.test(f.email)) return setNotice('error', T('reg.emailInvalid'));
+    try {
+      // manual: the automatic Americano sync never overwrites a record edited by hand.
+      await regApi('PUT', 'records/' + absUi.editId, Object.assign({ manual: true }, f));
+      await regLoad();
+      const p = Rg.summarize(reg.records, reg.people, reg.today).find(x => x.email === f.email);
+      setNotice('info', T('absn.updated', { name: f.name, n: p ? p.noShows : 0 }));
+      stopEdit();
+    } catch (e) { setNotice('error', e.message); }
   }
   const run = p => p.then(render);
 
@@ -1227,14 +1397,32 @@
       field(T('absn.note'), inp('note', { maxlength: 500 })),
       field(T('absn.host'), inp('host', { class: 'small', maxlength: 20, placeholder: T('absn.hostPh') })),
       el('div', { class: 'row abs-submit' },
-        el('button', { class: 'primary', type: 'submit' }, T(absUi.editId ? 'absn.saveEdit' : 'absn.add')),
-        absUi.editId ? el('button', { type: 'button', onclick: () => { absUi.editId = null; absUi.form = blankForm(f); notice = null; render(); } }, T('absn.cancelEdit')) : null),
+        el('button', { class: 'primary', type: 'submit' }, T('absn.add'))),
       list);
-    return section(T(absUi.editId ? 'absn.editTitle' : 'absn.formTitle'), el('p', { class: 'muted' }, T('absn.formHint')), form);
+    return section(T('absn.formTitle'), el('p', { class: 'muted' }, T('absn.formHint')), form);
   }
 
-  function recordRow(r) {
-    return el('tr', { class: r.id === absUi.editId ? 'editing' : null },
+  function editRow(r) {
+    const f = absUi.draft;
+    const keys = e => { if (e.key === 'Enter') { e.preventDefault(); run(saveEdit()); } else if (e.key === 'Escape') { stopEdit(); render(); } };
+    const inp = (k, attrs) => el('input', Object.assign({ value: f[k], oninput: e => { f[k] = e.target.value; }, onkeydown: keys }, attrs));
+    return el('tr', { class: 'editing' },
+      el('td', { class: 'nowrap' }, inp('date', { type: 'date', max: reg.today, required: 'required' }), inp('time', { type: 'time' })),
+      el('td', {}, el('span', { class: 'src src-' + r.source }, sourceLabel(r.source))),
+      el('td', {}, el('select', { onchange: e => { f.kind = e.target.value; } }, ['no-show', 'late-cancel'].map(k =>
+        el('option', { value: k, selected: f.kind === k ? 'selected' : null }, kindLabel(k))))),
+      el('td', {}, inp('name', { maxlength: 100 })),
+      el('td', {}, inp('email', { type: 'email' })),
+      el('td', {}, inp('court', { class: 'tiny', maxlength: 20 })),
+      el('td', {}, inp('note', { maxlength: 500 })),
+      el('td', {}, inp('host', { class: 'tiny', maxlength: 20 })),
+      el('td', { class: 'nowrap' },
+        el('button', { class: 'primary', onclick: e => { e.stopPropagation(); run(saveEdit()); } }, T('absn.saveEdit')),
+        el('button', { class: 'link', onclick: e => { e.stopPropagation(); stopEdit(); render(); } }, T('absn.cancelEdit'))));
+  }
+  function recordRow(r, where) {
+    if (r.id === absUi.editId && absUi.editIn === where) return editRow(r);
+    return el('tr', {},
       el('td', { class: 'nowrap' }, fmtDate(r.date), r.time ? ' ' + r.time : ''),
       el('td', {}, el('span', { class: 'src src-' + r.source }, sourceLabel(r.source))),
       el('td', {}, el('span', { class: 'kind kind-' + r.kind }, kindLabel(r.kind))),
@@ -1244,7 +1432,7 @@
       el('td', { class: 'muted' }, r.note || ''),
       el('td', {}, r.host || ''),
       el('td', { class: 'nowrap' },
-        el('button', { class: 'link', onclick: e => { e.stopPropagation(); editAbsence(r); } }, T('absn.edit')),
+        el('button', { class: 'link', onclick: e => { e.stopPropagation(); startEdit(r, where); } }, T('absn.edit')),
         el('button', { class: 'link danger', onclick: e => { e.stopPropagation(); run(deleteAbsence(r)); } }, T('common.remove'))));
   }
   const recordHead = () => el('tr', {}, ['absn.date', 'absn.type', 'absn.kind', 'absn.name', 'absn.email', 'absn.court', 'absn.note', 'absn.host', ''].map(k => el('th', {}, k ? T(k) : '')));
@@ -1252,7 +1440,7 @@
   function recentSection() {
     const recent = reg.records.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 15);
     return section(T('absn.recent'), recent.length
-      ? el('div', { class: 'table-wrap' }, el('table', { class: 'abs-table' }, recordHead(), recent.map(recordRow)))
+      ? el('div', { class: 'table-wrap' }, el('table', { class: 'abs-table' }, recordHead(), recent.map(r => recordRow(r, 'recent'))))
       : el('p', { class: 'muted' }, T('absn.none')));
   }
 
@@ -1275,7 +1463,7 @@
         el('td', { class: 'num' }, String(p.americano)), el('td', { class: 'num' }, String(p.open)),
         el('td', { class: 'nowrap' }, fmtDate(p.last)), el('td', {}, personStatus(p))));
       if (open) body.push(el('tr', { class: 'pdetail' }, el('td', { colspan: 8 },
-        el('table', { class: 'abs-table inner' }, recordHead(), p.records.slice().reverse().map(recordRow)))));
+        el('table', { class: 'abs-table inner' }, recordHead(), p.records.slice().reverse().map(r => recordRow(r, 'overview'))))));
     }
     const refocus = () => { const s = document.querySelector('.abs-filters input[type=search]'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } };
     const filters = el('div', { class: 'row abs-filters' },
@@ -1288,7 +1476,8 @@
       el('span', { class: 'muted' }, T('absn.peopleCount', { n: people.length, total: all.length })));
     return section(T('absn.overview'), el('p', { class: 'muted' }, T('absn.overviewHint')), filters,
       people.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'abs-table people' },
-        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lateCancels', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map(k => el('th', {}, T(k)))),
+        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lateCancels', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map((k, i) =>
+          el('th', { class: i >= 2 && i <= 5 ? 'num' : null }, T(k)))),
         body)) : el('p', { class: 'muted' }, T('absn.none')));
   }
 
@@ -1379,7 +1568,11 @@
   };
 
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && finalOpen) { finalOpen = false; render(); return; }
+    if (e.key === 'Escape' && finalOpen) { closeFinal(); return; }
+    if (finalOpen && reveal && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+      if ([' ', 'ArrowRight', 'PageDown'].includes(e.key)) { e.preventDefault(); revealGo(1); return; }
+      if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); revealGo(-1); return; }
+    }
     if (e.key === 'Escape' && selected) { selected = null; render(); return; }
     if (state.ui.tab !== 'rounds' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
