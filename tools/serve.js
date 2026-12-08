@@ -40,7 +40,7 @@ async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true });
   if (req.method === 'GET' && pathname === '/api/register') {
     const d = db.get();
-    return send(res, 200, { today: today(), records: d.records, people: d.people, managers: db.config().managers });
+    return send(res, 200, { today: today(), records: d.records, people: d.people, managers: db.config().managers, csv: db.csv() });
   }
   if (req.method === 'POST' && pathname === '/api/records') { const r = store.addRecord(db.get(), await readJson(req), now); return write(r, 201, { record: r.record }); }
   if (req.method === 'PUT' && id) { const r = store.updateRecord(db.get(), id, await readJson(req), now); return write(r, 200, { record: r.record }); }

@@ -124,10 +124,10 @@
 
   // Header aliases (NL/EN), compared lowercase without spaces/punctuation.
   const COLS = {
-    name: ['name', 'naam', 'fullname', 'volledigenaam', 'speler', 'player'],
-    first: ['firstname', 'voornaam', 'first'],
-    last: ['lastname', 'achternaam', 'surname', 'last'],
-    email: ['email', 'emailadres', 'mail', 'emailaddress'],
+    name: ['name', 'naam', 'fullname', 'volledigenaam', 'speler', 'player', 'playername', 'spelernaam', 'customername', 'klantnaam'],
+    first: ['firstname', 'voornaam', 'first', 'givenname'],
+    last: ['lastname', 'achternaam', 'surname', 'last', 'familyname'],
+    email: ['email', 'emailadres', 'mail', 'emailaddress', 'useremail', 'playeremail', 'emailspeler', 'customeremail', 'contactemail'],
     level: ['level', 'niveau'],
   };
   const hkey = s => s.toLowerCase().replace(/[^a-z]/g, '');
@@ -158,6 +158,14 @@
     }).filter(r => r.name);
   }
 
+  // Which contact columns a CSV header has (for the import notice). null when there is no recognised header.
+  function contactColumns(text) {
+    const head = parseCsv(text)[0] || [];
+    const has = {};
+    for (const k of Object.keys(COLS)) has[k] = findCol(head, COLS[k]) >= 0;
+    return has.name || has.first ? { head, email: has.email } : null;
+  }
+
   // Short form when a name does not fit: last part as initial ("Jan de Vries" → "Jan de V."; "Jan (2)" stays).
   function shortName(name) {
     const w = norm(name).split(' ');
@@ -167,7 +175,7 @@
     return `${w.join(' ')} ${last.charAt(0)}.${suffix}`;
   }
 
-  const api = { norm, key, capitalise, splitTeam, uniqueName, parseLines, importToText, shortName, parseCsv, importContacts };
+  const api = { norm, key, capitalise, splitTeam, uniqueName, parseLines, importToText, shortName, parseCsv, importContacts, contactColumns };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Names = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

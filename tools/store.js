@@ -30,6 +30,7 @@ function cleanRecord(input) {
     name: str(r.name, 100), email: str(r.email, 254).toLowerCase(),
     note: str(r.note, 500), host: str(r.host, 20), tournamentId: str(r.tournamentId, 64),
   };
+  if (r.manual === true) out.manual = true;   // edited by hand: automatic Americano sync leaves it alone
   if (!validDate(out.date)) throw new Error('Invalid date');
   if (out.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(out.time)) throw new Error('Invalid time');
   if (!SOURCES.includes(out.source)) throw new Error('Invalid source');
@@ -119,6 +120,9 @@ function open(dir) {
       return { managers: Array.isArray(c.managers) ? c.managers.filter(m => EMAIL.test(m)) : [] };
     } catch (e) { return { managers: [] }; }
   };
+  // Excel copies: time of the last complete write and the files Excel had locked at the last attempt.
+  const csv = { at: null, locked: [] };
+  try { csv.at = fs.statSync(path.join(dir, 'absences.csv')).mtime.toISOString(); } catch (e) { /* not written yet */ }
   // Write: prune, backup previous JSON, atomic replace, then the CSV copy (may be locked by Excel).
   function save(next, todayISO) {
     const pruned = prune(next, todayISO);
@@ -131,9 +135,11 @@ function open(dir) {
     for (const [name, text] of [['absences.csv', toCsv(data)], ['people.csv', peopleCsv(data, todayISO)]]) {
       try { fs.writeFileSync(path.join(dir, name), text); } catch (e) { locked.push(name); }
     }
+    csv.locked = locked;
+    if (!locked.length) csv.at = new Date().toISOString();
     return locked.length ? `${locked.join(' and ')} is open in another program (Excel?); it will be updated on the next change.` : null;
   }
-  return { dir, get: () => data, save, config };
+  return { dir, get: () => data, save, config, csv: () => ({ at: csv.at, locked: csv.locked.slice() }) };
 }
 
 module.exports = { SOURCES, KINDS, defaultDir, emptyData, cleanRecord, cutoffISO, prune,

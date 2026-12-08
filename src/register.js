@@ -49,6 +49,7 @@
     for (const d of desired) if (d.email) want.set(d.email.toLowerCase(), d);
     const ops = [];
     for (const r of mine) {
+      if (r.manual) { want.delete(r.email); continue; }   // edited by hand on the Absences tab: never overwritten
       const d = want.get(r.email);
       if (!d) { if (knownSet.has(r.email)) ops.push({ op: 'delete', id: r.id }); }
       else if (d.kind !== r.kind || d.name !== r.name) ops.push({ op: 'update', id: r.id, patch: { kind: d.kind, name: d.name } });

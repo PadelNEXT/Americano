@@ -87,6 +87,16 @@ test('import CSV: header name,level / semicolon / no header', () => {
   assert.strictEqual(N.importToText('jan\tpiet\nkees\tbram', true), 'jan\tpiet\nkees\tbram');
 });
 
+test('import contacts: e-mail header variants, columns report', () => {
+  for (const h of ['E-mail', 'E-mailadres', 'Email address', 'User email', 'mail']) {
+    const r = N.importContacts(`Voornaam;Achternaam;${h}\njan;de vries;JAN@X.NL`, { hideLast: true });
+    assert.deepStrictEqual(r, [{ name: 'Jan de V.', fullName: 'Jan de Vries', email: 'jan@x.nl', level: '' }], h);
+  }
+  assert.deepStrictEqual(N.contactColumns('Name,Email\njan,j@x.nl'), { head: ['Name', 'Email'], email: true });
+  assert.deepStrictEqual(N.contactColumns('Player name,Phone\njan,06'), { head: ['Player name', 'Phone'], email: false });
+  assert.strictEqual(N.contactColumns('jan\npiet'), null);
+});
+
 test('shortName: last part as initial, numbered duplicates kept', () => {
   assert.strictEqual(N.shortName('Jan de Vries'), 'Jan de V.');
   assert.strictEqual(N.shortName('Anna Bakker'), 'Anna B.');

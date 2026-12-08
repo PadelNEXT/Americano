@@ -166,5 +166,22 @@ test('auto-advance: "0", 4-9 and two digits advance; 1-3 wait; invalid never', (
   for (const v of ['', '1', '2', '3', '01', '123', 'a', '6a']) assert.ok(!S.autoAdvance(v), v);
 });
 
+test('revealSteps: per group title, 3rd, 2nd, 1st; ties skip places; empty group skipped; final last', () => {
+  const rows = ranks => ranks.map(rank => ({ rank }));
+  const steps = S.revealSteps([
+    { id: 'a', rows: rows([1, 2, 3, 4]) },
+    { id: 'b', rows: rows([1, 1, 3]) },      // tie for 1st: no 2nd place
+    { id: 'c', rows: rows([]) },
+    { id: 'd', rows: rows([1, 2]) },          // group of 2
+  ]);
+  assert.deepStrictEqual(steps, [
+    { groupId: 'a', upTo: null }, { groupId: 'a', upTo: 3 }, { groupId: 'a', upTo: 2 }, { groupId: 'a', upTo: 1 },
+    { groupId: 'b', upTo: null }, { groupId: 'b', upTo: 3 }, { groupId: 'b', upTo: 1 },
+    { groupId: 'd', upTo: null }, { groupId: 'd', upTo: 2 }, { groupId: 'd', upTo: 1 },
+    { final: true },
+  ]);
+  assert.deepStrictEqual(S.revealSteps([]), [{ final: true }]);
+});
+
 if (failed) { console.log(`\n${failed} test(s) failed`); process.exit(1); }
 console.log('\nAll ranking tests passed');
