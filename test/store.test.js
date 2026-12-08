@@ -10,11 +10,14 @@ const now = '2026-12-02T10:00:00.000Z';
 // validation: required fields, enums, dates, unknown fields dropped
 assert.strictEqual(S.cleanRecord(base).email, 'jan@x.nl');
 assert.strictEqual(S.cleanRecord({ ...base, evil: 1 }).evil, undefined);
-for (const bad of [{ date: '2026-02-30' }, { date: '20-11-2026' }, { time: '24:00' }, { source: 'x' }, { kind: 'late' },
+for (const bad of [{ date: '2026-02-30' }, { date: '20-11-2026' }, { time: '24:00' }, { source: 'x' }, { kind: 'late-arrival' },
   { name: ' ' }, { email: '' }, { email: 'jan@x' }, { email: 'a;b@x.nl' }]) {
   assert.throws(() => S.cleanRecord({ ...base, ...bad }), JSON.stringify(bad));
 }
 assert.strictEqual(S.cleanRecord({ ...base, time: '19:30' }).time, '19:30');
+assert.strictEqual(S.cleanRecord({ ...base, kind: 'late' }).kind, 'late');
+assert.throws(() => S.cleanRecord({ ...base, kind: 'other' }), /note/);
+assert.strictEqual(S.cleanRecord({ ...base, kind: 'other', note: 'racket thrown' }).kind, 'other');
 // manual flag: only literal true passes; kept on later updates
 assert.strictEqual(S.cleanRecord({ ...base, manual: true }).manual, true);
 assert.strictEqual(S.cleanRecord({ ...base, manual: 'yes' }).manual, undefined);
@@ -66,8 +69,8 @@ assert.strictEqual(S.open(dir).get().records.length, 2);
 assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'absences.json.bak'), 'utf8')).records.length, 1);
 assert.ok(fs.readFileSync(path.join(dir, 'absences.csv'), 'utf8').includes('f2'));
 const pc = fs.readFileSync(path.join(dir, 'people.csv'), 'utf8').split('\r\n');
-assert.strictEqual(pc[0], '\ufeffname;email;noShows;lateCancels;americano;open;last;status;firstMailAt;managementNotified');
-assert.strictEqual(pc[1], 'Jan de Vries;jan@x.nl;2;0;0;2;2026-11-20;no-show;;');
+assert.strictEqual(pc[0], '\ufeffname;email;noShows;lateCancels;americano;open;last;status;firstMailAt;managementNotified;late;other');
+assert.strictEqual(pc[1], 'Jan de Vries;jan@x.nl;2;0;0;2;2026-11-20;no-show;;;0;0');
 // CSV status: time of last complete write; a locked file is reported and keeps the old time
 const at = db.csv().at;
 assert.ok(at);

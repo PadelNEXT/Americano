@@ -335,9 +335,11 @@ table.abs-table th, table.abs-table td { padding: 6px 10px 6px 0; border-bottom:
 table.abs-table th { color: var(--muted); font-weight: 500; }
 table.abs-table th.num, table.abs-table td.num { text-align: center; padding-left: 10px; font-variant-numeric: tabular-nums; }
 table.abs-table tr.editing td { background: var(--warn-bg); }
-table.abs-table tr.editing input, table.abs-table tr.editing select { padding: 3px 5px; font-size: 14px; width: 100%; min-width: 7em; box-sizing: border-box; }
-table.abs-table tr.editing input.tiny { min-width: 4em; }
-table.abs-table tr.editing input[type=time] { margin-top: 3px; }
+table.abs-table tr.editing > td { padding: 12px 14px; border: 2px solid var(--warn-text); border-radius: 8px; }
+.edit-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.edit-form { margin-bottom: 10px; }
+.edit-form .abs-field.wide { grid-column: span 2; }
+.edit-form input, .edit-form select { width: 100%; box-sizing: border-box; }
 table.abs-table.inner { margin: 4px 0 8px 18px; width: calc(100% - 18px); }
 tr.prow { cursor: pointer; }
 tr.prow:hover td, tr.prow.open td { background: var(--brand-soft); }
@@ -348,6 +350,8 @@ tr.prow:hover td, tr.prow.open td { background: var(--brand-soft); }
 .src-open { background: var(--silver); color: var(--text); }
 .kind-no-show { background: var(--danger-bg); color: var(--danger-text); }
 .kind-late-cancel { background: var(--warn-bg); color: var(--warn-text); }
+.kind-late { background: var(--warn-bg); color: var(--warn-text); }
+.kind-other { background: var(--silver); color: var(--text); }
 .pstat-first { background: var(--warn-bg); color: var(--warn-text); }
 .pstat-management, .pstat-block { background: var(--danger-bg); color: var(--danger-text); font-weight: 600; }
 .abs-filters { margin-bottom: 8px; }
