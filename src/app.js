@@ -126,7 +126,8 @@
   const pasteDrafts = {};     // textarea content per group id (not persisted)
   const pasteErrors = {};     // rejected rows per group id: [{line, names, reason, dup, suggestion}] (not persisted)
   const searches = {};        // checklist search text per group id (not persisted)
-  const STATUSES = ['pending', 'present', 'late', 'absent', 'latecancel'];
+  const STATUSES = ['pending', 'present', 'late', 'absent', 'latecancel'];   // all known (counts, older saves)
+  const CHIP_STATUSES = ['pending', 'present', 'late', 'absent'];            // chips at check-in (Late cancel removed in M19)
   let editing = false;        // "Edit setup" unlocked while the tournament runs (not persisted)
   let selected = null;        // player id selected for a swap in the current round (not persisted)
 
@@ -482,17 +483,20 @@
         title: from.length ? T('setup.absentFrom', { n: Math.min(...from) + 1 }) : null },
         u.members.map(pid => el('input', { class: 'check-name', value: pm.get(pid).name, disabled: locked,
           onchange: e => act(() => renamePlayer(pid, e.target.value)) })),
-        el('div', { class: 'st-chips' }, STATUSES.map(x => el('button', {
+        el('div', { class: 'st-chips' }, CHIP_STATUSES.map(x => el('button', {
           class: 'st-chip st-' + x + (st === x ? ' on' : ''),
           onclick: () => act(() => setStatus(u.members, x)),
-        }, T('status.' + x))), regMarks(u, st)),
+        }, T('status.' + x))),
+          // Older saves may still have Late cancel: shown read-only until another status is picked.
+          st === 'latecancel' ? el('span', { class: 'st-chip st-latecancel on', title: T('setup.latecancelOld') }, T('status.latecancel')) : null),
+        el('div', { class: 'check-marks' }, regMarks(u, st)),
         locked ? el('span') : el('button', { class: 'x', title: T('common.remove'), onclick: () => act(() => removeUnit(u.id)) }, '×'));
       row._unit = u;
       return row;
     });
     const list = el('div', { class: 'checklist' + (isTeams() ? ' teams' : '') },
       isTeams() ? el('div', { class: 'check-head' },
-        el('span', {}, T('setup.player1')), el('span', {}, T('setup.player2')), el('span', {}, T('setup.status')), el('span')) : null,
+        el('span', {}, T('setup.player1')), el('span', {}, T('setup.player2')), el('span', {}, T('setup.status')), el('span'), el('span')) : null,
       rows);
 
     return el('div', { class: 'group', style: gStyle(g.color) },
@@ -609,7 +613,7 @@
 
     wrap.append(section(T('setup.players'), help('help.players'),
       el('p', { class: 'muted' }, T('setup.groupsHint')),
-      el('div', { class: 'groups' }, state.groups.map(g => groupCard(g, pLocked, locked))),
+      el('div', { class: 'groups' + (isTeams() ? ' teams' : '') }, state.groups.map(g => groupCard(g, pLocked, locked))),
       !locked && state.groups.length < 4 ? el('button', { onclick: () => act(addGroup) }, T('setup.addGroup')) : null));
 
     const courtNos = Array.from({ length: state.clubCourts || 0 }, (_, i) => i + 1);
@@ -1002,7 +1006,7 @@
     return el('section', { class: 'card rank-card', style: gStyle(color) },
       el('h2', {}, color ? el('span', { class: 'swatch' }) : null, title),
       el('table', { class: 'rank' },
-        el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { class: i > 3 ? 'num' : '' }, h)))),
+        el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { class: i > 3 || i === 0 ? 'num' : '' }, h)))),
         el('tbody', {}, rows.map(r => el('tr', {},
           el('td', { class: 'num' }, String(r.rank)),
           el('td', { class: 'rname' }, r.name),
@@ -1259,7 +1263,8 @@
     return u.members.map(pid => {
       const email = ((contacts[pid] || {}).email || '').toLowerCase();
       if (!email) {
-        return el('button', { class: 'mail-add', title: T('reg.addEmailTitle'), onclick: () => act(() => addEmail(pid)) }, T('reg.addEmail'));
+        return el('button', { class: 'mail-add', title: T('reg.addEmailFor', { name: playerMap().get(pid).name }), onclick: () => act(() => addEmail(pid)) },
+          isTeams() ? '+ ✉' : T('reg.addEmail'));
       }
       const done = reg.records.some(r => r.tournamentId === state.tid && r.email === email);
       return done ? el('span', { class: 'reg-ok', title: T('reg.registeredTitle', { email }) }, T('reg.registered')) : null;

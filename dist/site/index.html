@@ -76,7 +76,7 @@ button.primary { background: var(--brand); border-color: var(--brand); color: va
 button.danger { color: var(--danger); }
 button.link { border: 0; background: none; color: var(--brand); padding: 4px 6px; }
 button.link.danger { color: var(--danger); }
-input, textarea {
+input, textarea, select {
   font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--text);
 }
@@ -105,6 +105,7 @@ textarea { width: 100%; resize: vertical; }
 .opt span { font-size: 14px; color: var(--muted); }
 .opt.active { border: 2px solid var(--brand); background: var(--brand-soft); }
 .groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); gap: 14px; margin-bottom: 12px; }
+.groups.teams { grid-template-columns: repeat(auto-fill, minmax(min(640px, 100%), 1fr)); }   /* two names per row need more room */
 .group { border: 1px solid var(--line); border-top: 4px solid var(--g); border-radius: 8px; padding: 12px; }
 .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .group-name { font-weight: 600; flex: 1; min-width: 0; }
@@ -119,8 +120,8 @@ textarea { width: 100%; resize: vertical; }
 .check-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .check-search { flex: 1; min-width: 120px; }
 .check-counts { font-size: 14px; }
-.checklist { display: grid; grid-template-columns: minmax(90px, 1fr) auto auto; gap: 3px 6px; align-items: center; max-height: 420px; overflow: auto; }
-.checklist.teams { grid-template-columns: minmax(80px, 1fr) minmax(80px, 1fr) auto auto; }
+.checklist { display: grid; grid-template-columns: minmax(90px, 1fr) auto auto auto; gap: 3px 6px; align-items: center; max-height: 420px; overflow: auto; }
+.checklist.teams { grid-template-columns: minmax(80px, 1fr) minmax(80px, 1fr) auto auto auto; }
 .check-head, .check-row { display: contents; }
 .check-head span { font-size: 13px; font-weight: 600; color: var(--muted); }
 .check-name { min-width: 0; padding: 3px 6px; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
@@ -128,7 +129,9 @@ textarea { width: 100%; resize: vertical; }
 .check-row.st-pending .check-name { color: var(--muted); }
 .check-row .x { border: 0; background: none; color: var(--muted); padding: 2px 6px; }
 .check-row .x:hover { color: var(--danger); }
-.st-chips { display: flex; flex-wrap: wrap; gap: 2px; }
+.st-chips { display: flex; flex-wrap: nowrap; gap: 2px; }
+.check-marks { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+.check-marks:empty { min-width: 0; }
 .st-chip { padding: 2px 7px; font-size: 12px; border-radius: 12px; white-space: nowrap; color: var(--muted); }
 .st-chip.on.st-pending { background: var(--line); color: var(--text); }
 .st-chip.on.st-present { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-text); }
@@ -335,13 +338,13 @@ button.find-item { font: inherit; color: inherit; text-align: left; cursor: poin
 #tabs { flex: 1; align-items: center; }
 
 /* Absences tab */
-.abs-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 14px; align-items: end; }
+.abs-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 14px; align-items: end; }
 .abs-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .abs-field > span { color: var(--muted); font-weight: 500; }
 .abs-field input, .abs-field input.small { width: 100%; box-sizing: border-box; }
 .abs-field .abs-kinds input { width: auto; margin: 0; }
 .abs-kinds label { display: flex; align-items: center; gap: 4px; }
-.abs-kinds { display: flex; gap: 12px; padding: 6px 0; white-space: nowrap; }
+.abs-kinds { display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 0; white-space: nowrap; }
 .abs-submit { grid-column: 1 / -1; }
 .table-wrap { overflow-x: auto; }
 table.abs-table { border-collapse: collapse; width: 100%; font-size: 14px; }
@@ -368,6 +371,7 @@ tr.prow:hover td, tr.prow.open td { background: var(--brand-soft); }
 .pstat-first { background: var(--warn-bg); color: var(--warn-text); }
 .pstat-management, .pstat-block { background: var(--danger-bg); color: var(--danger-text); font-weight: 600; }
 .abs-filters { margin-bottom: 8px; }
+.abs-filters input[type=search] { width: min(280px, 100%); }
 
 /* Mail actions */
 .card.actions { border-left: 4px solid var(--danger); }
@@ -570,6 +574,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       'status.late': 'Late',
       'status.absent': 'Absent',
       'status.latecancel': 'Late cancel',
+      'setup.latecancelOld': 'Late cancel is no longer a check-in status. Pick another status to change it.',
       'absn.formTitle': 'Register an open-match incident',
       'absn.formHint': 'Fill in from PadelOS. Start typing a name to pick a known player (fills in the e-mail). Only no-shows count towards the e-mails; Late is tracked.',
       'absn.date': 'Date', 'absn.time': 'Time', 'absn.court': 'Court', 'absn.kind': 'Kind', 'absn.type': 'Type',
@@ -614,12 +619,12 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       'reg.retry': 'Try again',
       'reg.syncFailed': 'Saving to the absence register failed: {msg}',
       'reg.addEmail': '+ e-mail',
-      'reg.addEmailTitle': 'Add an e-mail address so this absence is registered',
+      'reg.addEmailFor': 'Add the e-mail address of {name} so the absence is registered',
       'reg.emailPrompt': 'E-mail address of {name} (needed to register the absence):',
       'reg.emailInvalid': 'That is not a valid e-mail address.',
       'reg.registered': '✓ registered',
       'reg.registeredTitle': 'Registered in the absence register ({email})',
-      'reg.dataHint': 'Absent and Late cancel at check-in are registered automatically on the reception PC. Personal data stays on this PC.',
+      'reg.dataHint': 'Absent at check-in is registered automatically on the reception PC. Personal data stays on this PC.',
       'reg.importLegacy': 'Import old absentees-master.csv',
       'reg.hasEmail': 'E-mail known: {email}. An absence is registered automatically.',
       'import.emails': 'Imported {n} players, {m} with e-mail.',
@@ -724,7 +729,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       'help.screen.rounds': 'Shows the courts per round. In the current round click two players to swap them, then Confirm round. Enter scores in confirmed rounds: type a number, Enter/Tab/arrows move to the next field.',
       'help.screen.find': 'Type part of a name to see where a player is in the selected round. Dots: green played, red rested, grey absent; pale = suggested.',
       'help.screen.rankings': 'Rankings count games won. Ties are broken by difference, then wins. Final standings shows the projector view.',
-      'help.screen.absences': 'Register no-shows and late cancellations of open matches here. Americano absences are added automatically from check-in. Only no-shows count (last 12 months); at 3 the management is informed.',
+      'help.screen.absences': 'Register no-shows and late arrivals of open matches here. Americano absences are added automatically from check-in. Only no-shows count (last 12 months); at 3 the management is informed.',
       'help.screen.data': 'Export the tournament to a file, or import one. Everything is also saved in this browser. Absences are registered automatically on the reception PC.',
       'tour.title1': 'Welcome',
       'tour.text1': 'This app plans an Americano: groups by level, fair rests, changing partners.',
@@ -2061,7 +2066,8 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
   const pasteDrafts = {};     // textarea content per group id (not persisted)
   const pasteErrors = {};     // rejected rows per group id: [{line, names, reason, dup, suggestion}] (not persisted)
   const searches = {};        // checklist search text per group id (not persisted)
-  const STATUSES = ['pending', 'present', 'late', 'absent', 'latecancel'];
+  const STATUSES = ['pending', 'present', 'late', 'absent', 'latecancel'];   // all known (counts, older saves)
+  const CHIP_STATUSES = ['pending', 'present', 'late', 'absent'];            // chips at check-in (Late cancel removed in M19)
   let editing = false;        // "Edit setup" unlocked while the tournament runs (not persisted)
   let selected = null;        // player id selected for a swap in the current round (not persisted)
 
@@ -2417,17 +2423,20 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
         title: from.length ? T('setup.absentFrom', { n: Math.min(...from) + 1 }) : null },
         u.members.map(pid => el('input', { class: 'check-name', value: pm.get(pid).name, disabled: locked,
           onchange: e => act(() => renamePlayer(pid, e.target.value)) })),
-        el('div', { class: 'st-chips' }, STATUSES.map(x => el('button', {
+        el('div', { class: 'st-chips' }, CHIP_STATUSES.map(x => el('button', {
           class: 'st-chip st-' + x + (st === x ? ' on' : ''),
           onclick: () => act(() => setStatus(u.members, x)),
-        }, T('status.' + x))), regMarks(u, st)),
+        }, T('status.' + x))),
+          // Older saves may still have Late cancel: shown read-only until another status is picked.
+          st === 'latecancel' ? el('span', { class: 'st-chip st-latecancel on', title: T('setup.latecancelOld') }, T('status.latecancel')) : null),
+        el('div', { class: 'check-marks' }, regMarks(u, st)),
         locked ? el('span') : el('button', { class: 'x', title: T('common.remove'), onclick: () => act(() => removeUnit(u.id)) }, '×'));
       row._unit = u;
       return row;
     });
     const list = el('div', { class: 'checklist' + (isTeams() ? ' teams' : '') },
       isTeams() ? el('div', { class: 'check-head' },
-        el('span', {}, T('setup.player1')), el('span', {}, T('setup.player2')), el('span', {}, T('setup.status')), el('span')) : null,
+        el('span', {}, T('setup.player1')), el('span', {}, T('setup.player2')), el('span', {}, T('setup.status')), el('span'), el('span')) : null,
       rows);
 
     return el('div', { class: 'group', style: gStyle(g.color) },
@@ -2544,7 +2553,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
 
     wrap.append(section(T('setup.players'), help('help.players'),
       el('p', { class: 'muted' }, T('setup.groupsHint')),
-      el('div', { class: 'groups' }, state.groups.map(g => groupCard(g, pLocked, locked))),
+      el('div', { class: 'groups' + (isTeams() ? ' teams' : '') }, state.groups.map(g => groupCard(g, pLocked, locked))),
       !locked && state.groups.length < 4 ? el('button', { onclick: () => act(addGroup) }, T('setup.addGroup')) : null));
 
     const courtNos = Array.from({ length: state.clubCourts || 0 }, (_, i) => i + 1);
@@ -2937,7 +2946,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     return el('section', { class: 'card rank-card', style: gStyle(color) },
       el('h2', {}, color ? el('span', { class: 'swatch' }) : null, title),
       el('table', { class: 'rank' },
-        el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { class: i > 3 ? 'num' : '' }, h)))),
+        el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { class: i > 3 || i === 0 ? 'num' : '' }, h)))),
         el('tbody', {}, rows.map(r => el('tr', {},
           el('td', { class: 'num' }, String(r.rank)),
           el('td', { class: 'rname' }, r.name),
@@ -3194,7 +3203,8 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     return u.members.map(pid => {
       const email = ((contacts[pid] || {}).email || '').toLowerCase();
       if (!email) {
-        return el('button', { class: 'mail-add', title: T('reg.addEmailTitle'), onclick: () => act(() => addEmail(pid)) }, T('reg.addEmail'));
+        return el('button', { class: 'mail-add', title: T('reg.addEmailFor', { name: playerMap().get(pid).name }), onclick: () => act(() => addEmail(pid)) },
+          isTeams() ? '+ ✉' : T('reg.addEmail'));
       }
       const done = reg.records.some(r => r.tournamentId === state.tid && r.email === email);
       return done ? el('span', { class: 'reg-ok', title: T('reg.registeredTitle', { email }) }, T('reg.registered')) : null;

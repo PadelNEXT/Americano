@@ -5,7 +5,7 @@ Everything is saved automatically on the reception PC. You never load or save fi
 ## Americano
 1. Import the PadelOS export in **Setup** (this brings in the e-mail addresses). The message after the import says
    how many players have an e-mail; a **✉** next to a name means the e-mail is known.
-2. At check-in, mark players who do not show up as **Absent**, and players who cancelled too late as **Late cancel**.
+2. At check-in, mark players who do not show up as **Absent**.
    They are registered straight away (**✓ registered**). Clicked by mistake? Set the player back: the registration
    is removed again.
 3. Player without e-mail? Click **+ e-mail** next to the name and type the address from PadelOS.
