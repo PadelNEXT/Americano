@@ -464,6 +464,16 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
 .until-badge { display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; }
 .fcourt.unused.closed { border-style: solid; background: repeating-linear-gradient(45deg, var(--surface), var(--surface) 8px, var(--line) 8px, var(--line) 16px); }
 .badge.courts-left { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
+
+/* ---------- Restart with standings / saved round (M21) ---------- */
+.restart-dialog { max-width: 560px; }
+.restart-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.restart-opt input[type=checkbox] { margin-top: 4px; }
+.restart-opt select { margin-left: auto; align-self: center; }
+.template-row { margin: 8px 0; }
+.carry-note { justify-content: space-between; }
+.final-carry { margin: -1vh 0 2vh; font-size: clamp(14px, 1.2vw, 22px); }
+@media print { .pr-carry { color: #555; font-size: 9pt; margin: 1mm 0 0; } }
 </style>
 <style>:root {
   --brand: #0B1F5C;
@@ -540,7 +550,29 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       // Confirm / prompt dialogs
       'confirm.switchMode': 'Switching mode removes all players. Continue?',
       'confirm.removeGroup': 'Remove this group and its {n} {unit}?',
-      'confirm.restart': 'Restart the tournament? All rounds and scores are deleted. Players and settings are kept.',
+      'restart.title': 'Restart tournament',
+      'restart.intro': 'All rounds and scores are cleared. Players, groups and courts are kept, and can be changed before you press Start again.',
+      'restart.keep': 'Keep the standings so far',
+      'restart.keepHint': 'Games won, lost and played in the {n} round(s) so far are added to the new rounds (one ranking). New players start at 0.',
+      'restart.keepNone': 'No scores entered yet.',
+      'restart.template': 'Save a round to reuse as round 1',
+      'restart.templateHint': 'The lineup (who plays with and against whom, on which court) becomes round 1 of the restarted tournament.',
+      'restart.noTemplate': 'Do not save a round',
+      'restart.roundOpt': 'Round {n} ({status})',
+      'restart.btn': 'Restart',
+      'template.use': 'Use saved round {n} as round 1 ({m} matches)',
+      'template.delete': 'Delete saved round',
+      'template.used': 'Round 1 is the saved round {n}: {kept} of {total} matches reused. Confirm round 1 to lock it.',
+      'template.dropLine': 'Court {court} ({names}): {why}.',
+      'template.reason.missing': 'a player is no longer in the tournament',
+      'template.reason.notPresent': 'a player is not checked in as Present',
+      'template.reason.group': 'a player is in another group now',
+      'template.reason.court': 'the court is no longer with that group',
+      'template.reason.team': 'the pair is no longer a team',
+      'template.reason.taken': 'a player is already in another match',
+      'carry.note': 'Includes {n} round(s) played before the restart.',
+      'carry.remove': 'Remove earlier standings',
+      'carry.confirmRemove': 'Remove the standings from before the restart? Only the current rounds will count.',
       'confirm.newTournament': 'Start a new tournament? Everything (players, settings, rounds and scores) is deleted.',
       'confirm.loadDemo': 'Loading the demo replaces all current players and settings. Continue?',
       'confirm.absent': 'Mark {who} absent from round {n} on? This round and later rounds are regenerated.',
@@ -1346,6 +1378,66 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     });
   }
 
+  // ---- Round template (restart: reuse the lineup of an earlier round as round 1) ----
+  // A template stores ids and names, so it also works after "New tournament" (matched by name, group by name).
+  function makeTemplate(state, idx) {
+    const r = state.rounds[idx];
+    const pm = new Map(state.players.map(p => [p.id, p]));
+    const gm = new Map(state.groups.map(g => [g.id, g.name]));
+    const names = {};
+    const matches = r.matches.filter(m => !m.pending).map(m => {
+      m.teamA.concat(m.teamB).forEach(id => { names[id] = (pm.get(id) || {}).name || ''; });
+      return { court: m.court, groupId: m.groupId, groupName: gm.get(m.groupId) || '', teamA: m.teamA.slice(), teamB: m.teamB.slice() };
+    });
+    return { round: idx + 1, matches, names };
+  }
+
+  // Builds round 1 from a template: matches that still fit are kept as they were; the other players are
+  // scheduled normally on the courts that are left. Returns {round, kept, dropped: [{court, reason, names}]}.
+  // reason: 'missing' (player gone) | 'notPresent' (not Present at check-in) | 'group' (group changed) |
+  // 'court' (court not with that group / not available) | 'team' (pair is no longer a team) | 'taken'.
+  function templateRound(state, template, seed) {
+    const key = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const pm = new Map(state.players.map(p => [p.id, p]));
+    const groupId = m => (state.groups.find(g => g.id === m.groupId) || state.groups.find(g => key(g.name) === key(m.groupName)) || {}).id;
+    const findPlayer = (id, gid) => pm.get(id) ||
+      state.players.find(p => key(p.name) === key(template.names[id]) && p.groupId === gid) ||
+      state.players.find(p => key(p.name) === key(template.names[id]));
+    const used = new Set(), usedCourts = new Set(), kept = [], dropped = [];
+    for (const m of template.matches.slice().sort((a, b) => a.court - b.court)) {
+      const gid = groupId(m);
+      const ids = m.teamA.concat(m.teamB).map(id => findPlayer(id, gid));
+      const names = m.teamA.concat(m.teamB).map(id => template.names[id] || id);
+      const courts = (gid && state.courtAssignment && state.courtAssignment[gid]) || [];
+      const until = (state.courtUntil || {})[m.court];
+      let reason = null;
+      if (!gid || ids.some(p => !p)) reason = gid ? 'missing' : 'group';
+      else if (ids.some(p => p.status != null && p.status !== 'present') || ids.some(p => p.absentFromRound === 0)) reason = 'notPresent';
+      else if (ids.some(p => p.groupId !== gid)) reason = 'group';
+      else if (!courts.includes(m.court) || until === 0 || usedCourts.has(m.court)) reason = 'court';
+      else if (ids.some(p => used.has(p.id))) reason = 'taken';
+      else if (state.mode === 'teams') {
+        const isTeam = pair => state.teams.some(t => t.playerIds.length === 2 && pair.every(id => t.playerIds.includes(id)));
+        if (!isTeam([ids[0].id, ids[1].id]) || !isTeam([ids[2].id, ids[3].id])) reason = 'team';
+      }
+      if (reason) { dropped.push({ court: m.court, reason, names }); continue; }
+      ids.forEach(p => used.add(p.id)); usedCourts.add(m.court);
+      kept.push({ court: m.court, groupId: gid, teamA: [ids[0].id, ids[1].id], teamB: [ids[2].id, ids[3].id], scoreA: null, scoreB: null });
+    }
+    // Everyone else: a normal one-round schedule on the remaining courts of each group.
+    const rest = scheduleRounds({
+      mode: state.mode, numRounds: 1, seed, history: [], courtUntil: state.courtUntil || {},
+      groups: state.groups.map(g => ({
+        id: g.id,
+        courts: ((state.courtAssignment && state.courtAssignment[g.id]) || []).filter(c => !usedCourts.has(c)),
+        units: unitsForGroup(state, g.id).filter(u => !u.members.some(id => used.has(id))),
+      })),
+    })[0];
+    const round = Object.assign({}, rest, { index: 0, status: 'draft', seed,
+      matches: kept.concat(rest.matches).sort((a, b) => a.court - b.court) });
+    return { round, kept: kept.length, dropped };
+  }
+
   // ---- Round editing ----
   // Only the first draft round (directly after the confirmed prefix) can be edited.
   const editableIndex = rounds => confirmedPrefix(rounds).length;
@@ -1510,7 +1602,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     W_PARTNER, W_OPPONENT, W_MET, W_SAME_COURT,
     makeRng, unitsPerCourt, allocateCourts, allocateManual, groupLoad, pickGroupColors,
     scheduleRounds, scheduleState, unitsForGroup, scheduledUnits, isScheduled, confirmedPrefix,
-    editableIndex, swapPlayers, confirmRound, restartTournament, unlockRound, resolveLate, undecidedLate,
+    editableIndex, swapPlayers, confirmRound, restartTournament, makeTemplate, templateRound, unlockRound, resolveLate, undecidedLate,
     fairnessReport, formatFairness,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -1867,6 +1959,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
 
   const isScore = v => Number.isInteger(v) && v >= 0;
   const hasScore = m => isScore(m.scoreA) && isScore(m.scoreB);
+  const CARRY_KEYS = ['played', 'rested', 'won', 'lost', 'w', 'd', 'l'];
   const rankCmp = (a, b) => b.won - a.won || b.diff - a.diff || b.w - a.w || b.d - a.d || a.l - b.l;
 
   // Ranked units of a group: players, or teams (both names) in teams mode.
@@ -1910,6 +2003,12 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
         }
       }
     }
+    // Standings kept from before a restart (state.carry.totals per unit id) are added in.
+    const carry = (state.carry && state.carry.totals) || {};
+    for (const row of rows) {
+      const c = carry[row.id];
+      if (c) for (const k of CARRY_KEYS) row[k] += c[k] || 0;
+    }
     for (const row of rows) {
       row.diff = row.won - row.lost;
       row.avg = row.played ? row.won / row.played : 0;
@@ -1949,6 +2048,18 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
   // Auto-advance after a valid entry: "0", 4–9, or two digits. 1–3 wait: they may start 10–39.
   const autoAdvance = raw => /^(0|[4-9]|[1-9]\d)$/.test(String(raw).trim());
 
+  // Restart with standings kept: snapshot of the current totals per unit (includes an earlier carry).
+  // rounds = how many rounds these totals cover (confirmed or scored rounds, plus earlier carried rounds).
+  function carrySnapshot(state) {
+    const counted = (state.rounds || []).filter(r => r.status === 'confirmed' || r.matches.some(hasScore)).length;
+    const rounds = counted + ((state.carry && state.carry.rounds) || 0);
+    const totals = {};
+    for (const row of computeRankings(state, null)) {
+      if (CARRY_KEYS.some(k => row[k])) totals[row.id] = Object.fromEntries(CARRY_KEYS.map(k => [k, row[k]]));
+    }
+    return { rounds, totals };
+  }
+
   // Podium reveal on the projector: per group a title step (nothing shown), then 3rd, 2nd, 1st place.
   // groups: [{ id, rows }] with rows from computeRankings. A step { groupId, upTo } shows places >= upTo
   // (upTo null = title only). Places nobody holds (ties: 1, 1, 3) are skipped; empty groups too.
@@ -1965,7 +2076,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     return steps;
   }
 
-  const api = { computeRankings, hasScore, matchResult, resultClass, roundDots, scoreOrder, autoAdvance, revealSteps };
+  const api = { computeRankings, hasScore, matchResult, resultClass, roundDots, scoreOrder, autoAdvance, revealSteps, carrySnapshot };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Ranking = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -2006,6 +2117,8 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       tid: newTid(), regDate: null,   // tournament id + date for the absence register
       eventName: '', finished: false, finishedAt: null,   // report header; Finish locks rounds and setup
       courtUntil: {},   // {court: last round number} for courts booked shorter than the tournament
+      carry: null,      // {rounds, totals: {unitId: totals}} standings kept from before a restart
+      template: null, useTemplate: false,   // saved round lineup to reuse as round 1 after a restart
       groups: [], players: [], teams: [], clubCourts: THEME.floorplan ? THEME.floorplan.rows * THEME.floorplan.cols : 12,
       courts: [], courtMap: null, courtAssignment: {}, rounds: [],
       ui: { tab: 'setup', roundIdx: 0, rankFilter: 'group', roundsView: 'floorplan' },
@@ -2399,13 +2512,47 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     state.seed = newSeed();
     pickCompactColors(state.seed);
     state.started = true;
-    state.rounds = S.scheduleState(state);
+    state.rounds = [];
+    if (state.template && state.useTemplate) {
+      // Round 1 = the saved round (what still fits); later rounds are scheduled from it as usual.
+      const res = S.templateRound(state, state.template, state.seed);
+      state.rounds = S.scheduleState(Object.assign({}, state, { rounds: [res.round] }), null, 1);
+      const why = res.dropped.map(d => T('template.dropLine', { court: d.court, names: d.names.join(', '), why: T('template.reason.' + d.reason) }));
+      setNotice(res.dropped.length ? 'warn' : 'info', [T('template.used', { kept: res.kept, total: res.kept + res.dropped.length, n: state.template.round })].concat(why).join(' '));
+    } else state.rounds = S.scheduleState(state);
     state.ui.tab = 'rounds';
     state.ui.roundIdx = 0;
   }
-  function restart() {
-    if (!confirm(T('confirm.restart'))) return;
+  // Restart dialog: optionally keep the standings so far and/or save one round's lineup for the new start.
+  function restartDialog() {
+    const snap = R.carrySnapshot(state);
+    const dlg = el('dialog', { class: 'late-dialog restart-dialog' });
+    const close = () => { dlg.close(); dlg.remove(); };
+    const keep = el('input', { type: 'checkbox', checked: snap.rounds ? 'checked' : null, disabled: snap.rounds ? null : 'disabled' });
+    const sel = el('select', {}, el('option', { value: '' }, T('restart.noTemplate')),
+      state.rounds.map((r, i) => el('option', { value: String(i) },
+        T('restart.roundOpt', { n: i + 1, status: T(r.status === 'confirmed' ? 'status.confirmed' : 'status.draft') }))));
+    const go = el('button', { class: 'primary', onclick: () => {
+      const carry = keep.checked && snap.rounds ? snap : null;
+      const tpl = sel.value !== '' ? S.makeTemplate(state, +sel.value) : null;
+      close();
+      act(() => restart(carry, tpl));
+    } }, T('restart.btn'));
+    dlg.append(el('div', {},
+      el('h3', {}, T('restart.title')),
+      el('p', { class: 'muted' }, T('restart.intro')),
+      el('label', { class: 'restart-opt' }, keep, el('span', {}, el('strong', {}, T('restart.keep')),
+        el('br'), el('span', { class: 'muted' }, snap.rounds ? T('restart.keepHint', { n: snap.rounds }) : T('restart.keepNone')))),
+      el('label', { class: 'restart-opt' }, el('span', {}, el('strong', {}, T('restart.template')),
+        el('br'), el('span', { class: 'muted' }, T('restart.templateHint'))), sel),
+      el('div', { class: 'row' }, go, el('button', { onclick: close }, T('common.cancel')))));
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+  function restart(carry, tpl) {
     state = S.restartTournament(state);
+    state.carry = carry || null;
+    state.template = tpl || null; state.useTemplate = !!tpl;
     state.finished = false; state.finishedAt = null;
     state.ui.roundIdx = 0;
     editing = false; selected = null;
@@ -2413,10 +2560,11 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
   }
   function newTournament() {
     if (!confirm(T('confirm.newTournament'))) return;
-    const ui = state.ui;
+    const ui = state.ui, tpl = state.template;
     state = defaultState();
     clearContacts();
     state.ui.rankFilter = ui.rankFilter;
+    state.template = tpl; state.useTemplate = !!tpl;   // a saved round can be reused (matched by name)
     editing = false; selected = null;
   }
   function loadDemo() {
@@ -2606,7 +2754,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
           el('button', { class: editing ? 'primary' : '', disabled: editing && !nConf && errs.length > 0,
             title: editing && !nConf && errs.length ? T('banner.fixErrors') : null,
             onclick: () => act(() => { editing = !editing; }) }, T(editing ? 'banner.done' : 'banner.edit')),
-          el('button', { onclick: () => act(restart) }, T('banner.restart')),
+          el('button', { onclick: restartDialog }, T('banner.restart')),
           el('button', { class: 'danger', onclick: () => act(newTournament) }, T('banner.new')))));
     }
     if (notice) wrap.append(el('div', { class: 'notice ' + notice.kind }, notice.text));
@@ -2658,6 +2806,12 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
       wrap.append(section(T('setup.start'), help('help.start'),
         errs.length ? el('ul', { class: 'errors' }, errs.map(e => el('li', {}, e))) : null,
         notCheckedIn() ? el('div', { class: 'notice warn' }, T('start.notChecked', { n: notCheckedIn(), unit: unitWord() })) : null,
+        state.template ? el('div', { class: 'row template-row' },
+          el('label', {}, el('input', { type: 'checkbox', checked: state.useTemplate ? 'checked' : null,
+            onchange: e => act(() => { state.useTemplate = e.target.checked; }) }),
+            ' ' + T('template.use', { n: state.template.round, m: state.template.matches.length })),
+          el('button', { class: 'link danger', onclick: () => act(() => { state.template = null; state.useTemplate = false; }) }, T('template.delete'))) : null,
+        state.carry ? el('p', { class: 'muted' }, T('carry.note', { n: state.carry.rounds })) : null,
         el('div', { class: 'row' },
           el('button', { class: 'primary', disabled: errs.length > 0, onclick: () => act(start) }, T('setup.startBtn')),
           el('button', { onclick: () => act(loadDemo) }, T('setup.loadDemo')))));
@@ -3051,7 +3205,9 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     const tables = f === 'all'
       ? [rankTable(T('rank.allGroups'), null, R.computeRankings(state, null))]
       : state.groups.map(g => rankTable(g.name, g.color, R.computeRankings(state, g.id)));
-    return el('div', { class: 'rankings' }, state.finished ? finishedBanner() : null, bar, tables, finalOpen ? finalStandings() : null);
+    const carryNote = state.carry ? el('div', { class: 'notice info row carry-note' }, T('carry.note', { n: state.carry.rounds }),
+      state.finished ? null : el('button', { class: 'link danger', onclick: () => act(() => { if (confirm(T('carry.confirmRemove'))) state.carry = null; }) }, T('carry.remove'))) : null;
+    return el('div', { class: 'rankings' }, state.finished ? finishedBanner() : null, bar, carryNote, tables, finalOpen ? finalStandings() : null);
   };
 
   // What the reveal, the final standings and the PDF show: the groups separately, or all groups combined
@@ -3103,7 +3259,8 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
           LOGOS.wordmark ? el('img', { class: 'pr-logo', src: LOGOS.wordmark, alt: THEME.clubName || '' }) : el('strong', { class: 'pr-club' }, THEME.clubName || ''),
           el('div', { class: 'pr-title' },
             el('h1', {}, state.eventName || T('report.title')),
-            el('p', {}, [T('rank.final'), dmy(date), THEME.clubName].filter(Boolean).join(' · ')))),
+            el('p', {}, [T('rank.final'), dmy(date), THEME.clubName].filter(Boolean).join(' · ')),
+            state.carry ? el('p', { class: 'pr-carry' }, T('carry.note', { n: state.carry.rounds })) : null)),
         el('h2', { class: 'pr-group' }, g.all ? null : el('span', { class: 'swatch' }), g.name),
         el('div', { class: 'podium pr-podium' }, podiumBlocks(rows, () => true, () => false)),
         el('table', { class: 'pr-table' },
@@ -3193,6 +3350,7 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
     return el('div', { class: 'final-overlay', role: 'dialog', 'aria-label': T('rank.final') },
       el('div', { class: 'final-head' }, el('h1', {}, LOGOS.ring ? el('img', { class: 'ring', src: LOGOS.ring, alt: '' }) : null, T('rank.final')),
         el('button', { class: 'final-close', 'aria-label': T('final.close'), title: T('final.close'), onclick: close }, '✕')),
+      state.carry ? el('p', { class: 'muted final-carry' }, T('carry.note', { n: state.carry.rounds })) : null,
       el('div', { class: 'final-groups' }, cols));
   }
   function exportJson() {

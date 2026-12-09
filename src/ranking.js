@@ -4,6 +4,7 @@
 
   const isScore = v => Number.isInteger(v) && v >= 0;
   const hasScore = m => isScore(m.scoreA) && isScore(m.scoreB);
+  const CARRY_KEYS = ['played', 'rested', 'won', 'lost', 'w', 'd', 'l'];
   const rankCmp = (a, b) => b.won - a.won || b.diff - a.diff || b.w - a.w || b.d - a.d || a.l - b.l;
 
   // Ranked units of a group: players, or teams (both names) in teams mode.
@@ -47,6 +48,12 @@
         }
       }
     }
+    // Standings kept from before a restart (state.carry.totals per unit id) are added in.
+    const carry = (state.carry && state.carry.totals) || {};
+    for (const row of rows) {
+      const c = carry[row.id];
+      if (c) for (const k of CARRY_KEYS) row[k] += c[k] || 0;
+    }
     for (const row of rows) {
       row.diff = row.won - row.lost;
       row.avg = row.played ? row.won / row.played : 0;
@@ -86,6 +93,18 @@
   // Auto-advance after a valid entry: "0", 4–9, or two digits. 1–3 wait: they may start 10–39.
   const autoAdvance = raw => /^(0|[4-9]|[1-9]\d)$/.test(String(raw).trim());
 
+  // Restart with standings kept: snapshot of the current totals per unit (includes an earlier carry).
+  // rounds = how many rounds these totals cover (confirmed or scored rounds, plus earlier carried rounds).
+  function carrySnapshot(state) {
+    const counted = (state.rounds || []).filter(r => r.status === 'confirmed' || r.matches.some(hasScore)).length;
+    const rounds = counted + ((state.carry && state.carry.rounds) || 0);
+    const totals = {};
+    for (const row of computeRankings(state, null)) {
+      if (CARRY_KEYS.some(k => row[k])) totals[row.id] = Object.fromEntries(CARRY_KEYS.map(k => [k, row[k]]));
+    }
+    return { rounds, totals };
+  }
+
   // Podium reveal on the projector: per group a title step (nothing shown), then 3rd, 2nd, 1st place.
   // groups: [{ id, rows }] with rows from computeRankings. A step { groupId, upTo } shows places >= upTo
   // (upTo null = title only). Places nobody holds (ties: 1, 1, 3) are skipped; empty groups too.
@@ -102,7 +121,7 @@
     return steps;
   }
 
-  const api = { computeRankings, hasScore, matchResult, resultClass, roundDots, scoreOrder, autoAdvance, revealSteps };
+  const api = { computeRankings, hasScore, matchResult, resultClass, roundDots, scoreOrder, autoAdvance, revealSteps, carrySnapshot };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Ranking = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

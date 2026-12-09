@@ -450,3 +450,13 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
 .until-badge { display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; }
 .fcourt.unused.closed { border-style: solid; background: repeating-linear-gradient(45deg, var(--surface), var(--surface) 8px, var(--line) 8px, var(--line) 16px); }
 .badge.courts-left { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
+
+/* ---------- Restart with standings / saved round (M21) ---------- */
+.restart-dialog { max-width: 560px; }
+.restart-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.restart-opt input[type=checkbox] { margin-top: 4px; }
+.restart-opt select { margin-left: auto; align-self: center; }
+.template-row { margin: 8px 0; }
+.carry-note { justify-content: space-between; }
+.final-carry { margin: -1vh 0 2vh; font-size: clamp(14px, 1.2vw, 22px); }
+@media print { .pr-carry { color: #555; font-size: 9pt; margin: 1mm 0 0; } }

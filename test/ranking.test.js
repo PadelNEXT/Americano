@@ -166,6 +166,32 @@ test('auto-advance: "0", 4-9 and two digits advance; 1-3 wait; invalid never', (
   for (const v of ['', '1', '2', '3', '01', '123', 'a', '6a']) assert.ok(!S.autoAdvance(v), v);
 });
 
+test('carry: snapshot of the standings is added after a restart, avg and rank recomputed', () => {
+  const st = americano([
+    { status: 'confirmed', resting: ['E'], matches: [M(['A', 'B'], ['C', 'D'], 6, 3)] },
+    { status: 'draft', resting: [], matches: [M(['A', 'C'], ['B', 'D'], null, null)] },   // not counted
+  ]);
+  const snap = S.carrySnapshot(st);
+  assert.strictEqual(snap.rounds, 1);
+  assert.deepStrictEqual(snap.totals.A, { played: 1, rested: 0, won: 6, lost: 3, w: 1, d: 0, l: 0 });
+  assert.deepStrictEqual(snap.totals.E, { played: 0, rested: 1, won: 0, lost: 0, w: 0, d: 0, l: 0 });
+  // restart: no rounds yet, carry kept; a new player F starts at 0
+  const after = americano([{ status: 'confirmed', resting: [], matches: [M(['C', 'D'], ['E', 'F'], 6, 0)] }], [P('F', 'F')]);
+  after.carry = snap;
+  const r = byName(S.computeRankings(after, 'g1'));
+  assert.deepStrictEqual([r.A.won, r.A.played, r.A.avg], [6, 1, 6]);
+  assert.deepStrictEqual([r.C.won, r.C.lost, r.C.played, r.C.w, r.C.l, r.C.avg], [9, 6, 2, 1, 1, 4.5]);
+  assert.deepStrictEqual([r.F.won, r.F.played], [0, 1]);
+  assert.strictEqual(r.C.rank, 1);
+  // a second restart keeps everything: carried rounds add up
+  const snap2 = S.carrySnapshot(after);
+  assert.strictEqual(snap2.rounds, 2);
+  assert.strictEqual(snap2.totals.C.won, 9);
+  // removed players simply drop out (no row for them)
+  const gone = americano([]); gone.players = gone.players.filter(p => p.id !== 'A'); gone.carry = snap;
+  assert.ok(!S.computeRankings(gone, null).some(x => x.id === 'A'));
+});
+
 test('revealSteps: per group title, 3rd, 2nd, 1st; ties skip places; empty group skipped; final last', () => {
   const rows = ranks => ranks.map(rank => ({ rank }));
   const steps = S.revealSteps([
