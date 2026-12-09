@@ -550,6 +550,60 @@ test('late: no late players → schedule identical to before (no extra fields)',
   assert.ok(rounds.every(r => !('late' in r) && r.matches.every(m => !('pending' in m))));
 });
 
+// ---- M20: courts that end earlier ----
+test('court until: one group, court 4 until round 3 → 3 courts from round 4, rests stay fair', () => {
+  const st = makeState({ groups: [['A', 16]], courts: 4, numRounds: 6 });
+  st.courtUntil = { 4: 3 };
+  const rounds = S.scheduleState(st);
+  checkValidity(st, rounds);
+  rounds.forEach((r, i) => {
+    assert.strictEqual(r.matches.length, i < 3 ? 4 : 3, `round ${i + 1}`);
+    if (i >= 3) assert.ok(r.matches.every(m => m.court !== 4), `round ${i + 1} uses court 4`);
+  });
+  const [rep] = S.fairnessReport(st, rounds);
+  assert.ok(rep.restsMax - rep.restsMin <= 1, `rest spread ${rep.restsMin}-${rep.restsMax}`);
+});
+
+test('court until: two groups, only group B loses a court', () => {
+  const st = makeState({ groups: [['A', 8], ['B', 12]], courts: 5, numRounds: 6 });
+  const bCourts = st.courtAssignment.g1;
+  const lost = bCourts[bCourts.length - 1];
+  st.courtUntil = { [lost]: 2 };
+  const rounds = S.scheduleState(st);
+  checkValidity(st, rounds);
+  rounds.forEach((r, i) => {
+    const a = r.matches.filter(m => m.groupId === 'g0').length;
+    const b = r.matches.filter(m => m.groupId === 'g1').length;
+    assert.strictEqual(a, st.courtAssignment.g0.length, `round ${i + 1}: group A keeps its courts`);
+    assert.strictEqual(b, i < 2 ? bCourts.length : bCourts.length - 1, `round ${i + 1}: group B`);
+  });
+  const rep = S.fairnessReport(st, rounds);
+  for (const g of rep) assert.ok(g.restsMax - g.restsMin <= 1, `${g.group}: ${g.restsMin}-${g.restsMax}`);
+});
+
+test('court until: confirmed history is untouched when a court ends later in the tournament', () => {
+  const st = makeState({ groups: [['A', 16]], courts: 4, numRounds: 6 });
+  st.rounds = S.scheduleState(st);
+  st.rounds = S.confirmRound(st, 0).rounds || st.rounds;
+  st.rounds[0].status = 'confirmed'; st.rounds[1].status = 'confirmed';
+  const before = JSON.stringify(st.rounds.slice(0, 2));
+  st.courtUntil = { 1: 3 };
+  const rounds = S.scheduleState(st);
+  assert.strictEqual(JSON.stringify(rounds.slice(0, 2)), before);
+  checkValidity(st, rounds);
+  assert.strictEqual(rounds[2].matches.length, 4);
+  assert.ok(rounds.slice(3).every(r => r.matches.length === 3 && r.matches.every(m => m.court !== 1)));
+});
+
+test('court until: all courts of a group gone → everyone of that group rests', () => {
+  const st = makeState({ groups: [['A', 8]], courts: 2, numRounds: 4 });
+  st.courtUntil = { 1: 2, 2: 2 };
+  const rounds = S.scheduleState(st);
+  checkValidity(st, rounds);
+  assert.strictEqual(rounds[2].matches.length, 0);
+  assert.strictEqual(rounds[2].resting.length, 8);
+});
+
 if (ref69) {
   console.log('\nFairness report — reference 69 players, 9 courts, 6 rounds:');
   console.log(S.formatFairness(ref69));

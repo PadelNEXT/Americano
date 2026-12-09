@@ -33,6 +33,7 @@
       version: 1, mode: 'americano', seed: 1, numRounds: 6, started: false, nextId: 0,
       tid: newTid(), regDate: null,   // tournament id + date for the absence register
       eventName: '', finished: false, finishedAt: null,   // report header; Finish locks rounds and setup
+      courtUntil: {},   // {court: last round number} for courts booked shorter than the tournament
       groups: [], players: [], teams: [], clubCourts: THEME.floorplan ? THEME.floorplan.rows * THEME.floorplan.cols : 12,
       courts: [], courtMap: null, courtAssignment: {}, rounds: [],
       ui: { tab: 'setup', roundIdx: 0, rankFilter: 'group', roundsView: 'floorplan' },
@@ -388,6 +389,20 @@
     g.courtsOverride = val === '' ? null : Math.max(0, Math.floor(+val) || 0);
     regenerate();
   }
+  // Courts that end earlier: available in round index r (0-based) unless courtUntil says otherwise.
+  const courtOpen = (c, r) => !(state.courtUntil && state.courtUntil[c]) || r < state.courtUntil[c];
+  function setCourtUntil(c, val) {
+    const until = Object.assign({}, state.courtUntil);
+    const min = Math.max(1, confirmedCount());
+    if (val === '' || val == null) delete until[c];
+    else {
+      const n = Math.floor(+val);
+      if (!(n >= min) || n > state.numRounds) return setNotice('error', T('err.untilRange', { min, max: state.numRounds }));
+      if (n >= state.numRounds) delete until[c]; else until[c] = n;
+    }
+    state.courtUntil = until;
+    regenerate();
+  }
   function setRounds(val) {
     const min = state.started ? Math.max(1, S.confirmedPrefix(state.rounds).length) : 1;
     const n = Math.floor(+val);
@@ -555,6 +570,31 @@
       !locked ? el('p', { class: 'muted' }, T('alloc.hint')) : null);
   }
 
+  // Courts booked shorter than the tournament: per court in use, the last round it can be played on.
+  // Editable before the start and via "Edit setup" while running; never earlier than the confirmed rounds.
+  function availabilityTable() {
+    const assign = state.started ? state.courtAssignment : allocation().assignment;
+    const rows = [];
+    for (const g of state.groups) for (const c of (assign[g.id] || [])) rows.push({ c, g });
+    if (!rows.length) return null;
+    rows.sort((a, b) => a.c - b.c);
+    const ro = setupLocked();
+    const gWarn = state.groups.filter(g => (assign[g.id] || []).length &&
+      Array.from({ length: state.numRounds }, (_, r) => r).some(r => !(assign[g.id] || []).some(c => courtOpen(c, r))));
+    return el('div', { class: 'avail' },
+      el('h3', {}, T('avail.title')),
+      el('p', { class: 'muted' }, T('avail.hint')),
+      el('div', { class: 'avail-grid' }, rows.map(({ c, g }) => el('label', { class: 'avail-item' + ((state.courtUntil || {})[c] ? ' set' : '') },
+        el('span', { class: 'avail-who' },
+          el('span', { class: 'avail-court' }, el('span', { class: 'swatch', style: gStyle(g.color) }), T('court.n', { n: c })),
+          el('span', { class: 'muted avail-group' }, g.name)),
+        el('span', { class: 'avail-until' }, T('avail.until'),
+          el('input', { type: 'number', class: 'small', min: Math.max(1, confirmedCount()), max: state.numRounds,
+            value: (state.courtUntil || {})[c] || '', placeholder: T('avail.all'), disabled: ro,
+            onchange: e => act(() => setCourtUntil(c, e.target.value)) }))))),
+      gWarn.length ? el('div', { class: 'notice warn' }, T('avail.noCourts', { groups: gWarn.map(g => g.name).join(', ') })) : null);
+  }
+
   // Setup floorplan: courts coloured by group; click to assign (default: contiguous automatic allocation).
   function setupFloor(fp, locked) {
     const assign = locked ? state.courtAssignment : allocation().assignment;
@@ -568,7 +608,8 @@
           class: 'fcourt setup' + (g ? '' : ' unused'), style: g ? gStyle(g.color) : null,
           disabled: locked || !atClub, onclick: () => act(() => clickCourt(n)),
         }, el('strong', {}, T('court.n', { n })),
-        el('span', {}, !atClub ? T('floor.notAtClub') : g ? g.name : T('floor.unused')));
+        el('span', {}, !atClub ? T('floor.notAtClub') : g ? g.name : T('floor.unused')),
+        g && (state.courtUntil || {})[n] ? el('span', { class: 'until-badge' }, T('avail.badge', { n: state.courtUntil[n] })) : null);
       }, 'setup-floor'),
       locked ? null : el('p', { class: 'muted' }, T('alloc.floorHint')),
       !locked && state.courtMap ? el('p', { class: 'row' }, el('span', { class: 'muted' }, T('alloc.manual')),
@@ -628,7 +669,8 @@
         class: 'court-btn' + (state.courts.includes(c) ? ' on' : ''), disabled: locked,
         title: T('court.n', { n: c }), onclick: () => act(() => toggleCourt(c)),
       }, String(c)))),
-      state.groups.length ? allocationTable(locked) : null));
+      state.groups.length ? allocationTable(locked) : null,
+      state.groups.length ? availabilityTable() : null));
 
     wrap.append(section(T('setup.rounds'), help('help.rounds'),
       el('label', {}, T('setup.numRounds'),
@@ -840,7 +882,10 @@
       viewMode === 'compact' ? el('button', { onclick: () => act(shuffleColors) }, T('rounds.shuffleColours')) : null,
       el('button', { class: 'fs-btn', onclick: toggleFullscreen }, T(document.fullscreenElement ? 'rounds.exitFullscreen' : 'rounds.fullscreen')));
 
+    const inUse = Object.values(state.courtAssignment || {}).flat();
+    const openNow = inUse.filter(c => courtOpen(c, idx)).length;
     const title = el('h2', { class: 'round-title' }, T('rounds.title', { n: idx + 1, total: state.rounds.length }),
+      openNow < inUse.length ? el('span', { class: 'badge courts-left', title: T('avail.roundHint') }, T('avail.roundCount', { n: openNow, total: inUse.length })) : null,
       el('span', { class: 'badge ' + round.status }, label(round)));
 
     // Scores only in confirmed rounds; names are clickable only in the current (editable) round.
@@ -899,9 +944,10 @@
       const cc = courtColors[n];
       if (!m) {
         // Unused: light greyish tint (~25% court colour on light grey).
-        const tint = cc ? mixHex(cc, cssVar('--line'), 0.25) : null;
-        return el('div', { class: 'fcourt unused' + (tint ? ' tinted' : ''), style: tint ? gStyle(tint) : null },
-          el('div', { class: 'fcourt-head' }, T('court.n', { n })), el('div', { class: 'fcourt-unused' }, T('floor.unused')));
+        const closed = state.courts.includes(n) && !courtOpen(n, idx);
+        const tint = cc && !closed ? mixHex(cc, cssVar('--line'), 0.25) : null;
+        return el('div', { class: 'fcourt unused' + (tint ? ' tinted' : '') + (closed ? ' closed' : ''), style: tint ? gStyle(tint) : null },
+          el('div', { class: 'fcourt-head' }, T('court.n', { n })), el('div', { class: 'fcourt-unused' }, T(closed ? 'floor.closed' : 'floor.unused')));
       }
       const g = gm.get(m.groupId) || { name: '', color: null };
       return el('div', { class: 'fcourt court' + (m.pending ? ' pending' : ''), style: gStyle(cc || g.color) },

@@ -58,7 +58,12 @@ function genConfig(seed) {
   }
   const courts = 1 + rng.int(16);
   const numRounds = 1 + rng.int(12);
-  return { seed, mode, sizes, courts, numRounds, players };
+  // M20: in ~1/3 of the configs some courts end earlier (last round 1..numRounds-1)
+  const courtUntil = {};
+  if (numRounds > 1 && rng.next() < 0.35) {
+    for (let c = 1; c <= courts; c++) if (rng.next() < 0.3) courtUntil[c] = 1 + rng.int(numRounds - 1);
+  }
+  return { seed, mode, sizes, courts, numRounds, players, courtUntil };
 }
 
 function makeState(cfg) {
@@ -85,6 +90,7 @@ function makeState(cfg) {
     courtNos, mode);
   state.courts = courtNos;
   state.courtAssignment = alloc.assignment;
+  state.courtUntil = cfg.courtUntil || {};
   return { state, alloc };
 }
 
@@ -106,6 +112,8 @@ function checkInv2(state, rounds) {
     const courts = new Set();
     for (const m of r.matches) {
       assert.ok(!courts.has(m.court), `r${ri + 1}: court ${m.court} used twice`);
+      const until = (state.courtUntil || {})[m.court];
+      assert.ok(!until || ri < until, `r${ri + 1}: court ${m.court} used after its last round ${until}`);
       courts.add(m.court);
       assert.ok(m.teamA.length === 2 && m.teamB.length === 2, `r${ri + 1}: team size`);
       for (const p of m.teamA.concat(m.teamB)) seen.set(p, (seen.get(p) || 0) + 1);
