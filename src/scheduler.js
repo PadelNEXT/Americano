@@ -180,13 +180,14 @@
   // ---- Rest planning ----
   const isActive = (u, r) => u.absentFromRound == null || r < u.absentFromRound;
 
+  // nCourts: a number, or a function round index → courts available in that round (courts that end earlier).
   function planRests(units, st, start, N, k, nCourts, rng) {
     const n = units.length;
     const rounds = [];
     for (let r = start; r < N; r++) {
       const act = [];
       for (let i = 0; i < n; i++) if (isActive(units[i], r)) act.push(i);
-      const c = Math.min(nCourts, Math.floor(act.length / k));
+      const c = Math.min(typeof nCourts === 'function' ? nCourts(r) : nCourts, Math.floor(act.length / k));
       rounds.push({ act, c, R: act.length - k * c });
     }
     // remaining active rounds per unit from round index ri (inclusive)
@@ -351,8 +352,12 @@
   // a "pending court": when the would-be resters plus at most LATE_CAP late units make one extra court.
   // A normal full match never becomes pending. Unplaced late units go to round.late (no rest credit).
   const LATE_CAP = { 4: 2, 2: 1 }; // late units per pending court: americano 2 players, teams 1 team
-  function scheduleGroup(group, mode, N, history, seed) {
+  // Courts of a group that can be used in round index r. until = {court: last round number (1-based)}.
+  const courtsAt = (courts, until, r) => courts.filter(c => !(until && until[c]) || r < until[c]);
+
+  function scheduleGroup(group, mode, N, history, seed, until) {
     const k = unitsPerCourt(mode);
+    const avail = r => courtsAt(group.courts, until, r);
     const rng = makeRng(seed);
     const start = history.length;
     const lateIdx = [];
@@ -367,21 +372,22 @@
     const ids = us => us.flatMap(u => units[u].members);
     const lateIds = lateIdx.length ? ids(lateIdx) : null;
 
-    let plan = planRests(units, st, start, N, k, group.courts.length, rng);
+    let plan = planRests(units, st, start, N, k, r => avail(r).length, rng);
     const out = [];
     for (let pi = 0; pi < plan.length; pi++) {
       const pr = plan[pi];
       const resting = new Set(pr.resting);
       const playing = pr.act.filter(u => !resting.has(u));
-      const matches = matchRound(st, playing, group.courts.slice(0, pr.c), k, rng);
+      const courts = avail(start + pi);
+      const matches = matchRound(st, playing, courts.slice(0, pr.c), k, rng);
       let restingOut = pr.resting;
       let lateOut = lateIds;
       let pendingMatch = null;
-      if (pi === 0 && lateIdx.length && pr.c < group.courts.length) {
+      if (pi === 0 && lateIdx.length && pr.c < courts.length) {
         const need = k - pr.resting.length; // late units needed to complete one more court
         if (need >= 1 && need <= Math.min(LATE_CAP[k], lateIdx.length)) {
           const late = lateIdx.slice(0, need);
-          const [pm] = matchRound(st, pr.resting.concat(late), [group.courts[pr.c]], k, rng);
+          const [pm] = matchRound(st, pr.resting.concat(late), [courts[pr.c]], k, rng);
           matches.push(pm);
           pendingMatch = pm;
           restingOut = [];
@@ -400,18 +406,18 @@
       if (lateOut && lateOut.length) lr.late = lateOut;
       out.push(lr);
       // The first round changed (no rests): re-plan the later rounds from the updated statistics.
-      if (pendingMatch && N > start + 1) plan = plan.slice(0, 1).concat(planRests(units, st, start + 1, N, k, group.courts.length, rng));
+      if (pendingMatch && N > start + 1) plan = plan.slice(0, 1).concat(planRests(units, st, start + 1, N, k, r => avail(r).length, rng));
     }
     return out;
   }
 
-  // input: {mode, numRounds, seed, groups:[{id, courts, units}], history:[round]}
+  // input: {mode, numRounds, seed, groups:[{id, courts, units}], history:[round], courtUntil:{court: last round}}
   // Returns history (untouched) followed by draft rounds up to numRounds.
   function scheduleRounds(input) {
     const { mode, numRounds, seed, groups } = input;
     const history = input.history || [];
     const rng = makeRng(seed);
-    const perGroup = groups.map(g => scheduleGroup(g, mode, numRounds, history, rng.int(0x7fffffff)));
+    const perGroup = groups.map(g => scheduleGroup(g, mode, numRounds, history, rng.int(0x7fffffff), input.courtUntil));
     const out = history.slice();
     for (let r = history.length; r < numRounds; r++) {
       const gi = r - history.length;
@@ -466,6 +472,7 @@
       numRounds: state.numRounds,
       seed: seed == null ? state.seed : seed,
       history: keepUntil == null ? confirmedPrefix(rounds) : rounds.slice(0, keepUntil),
+      courtUntil: state.courtUntil || {},
       groups: state.groups.map(g => ({
         id: g.id,
         courts: (state.courtAssignment && state.courtAssignment[g.id]) || [],

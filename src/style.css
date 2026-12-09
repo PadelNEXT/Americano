@@ -434,3 +434,19 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
   .pr-table tr.top3 { background: var(--bronze); }
   .pr-foot { margin-top: 6mm; padding-top: 2mm; border-top: 1px solid #ddd; color: #666; font-size: 9pt; text-align: center; }
 }
+
+/* ---------- Courts that end earlier (M20) ---------- */
+.avail { margin-top: 16px; }
+.avail h3 { margin: 0 0 4px; font-size: 16px; }
+.avail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.avail-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.avail-item.set { border-color: var(--warn-line); background: var(--warn-bg); }
+.avail-court { font-weight: 600; white-space: nowrap; }
+.avail-court .swatch { margin-right: 6px; }
+.avail-who { display: flex; flex-direction: column; min-width: 0; }
+.avail-group { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.avail-until { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.avail-until input.small { width: 64px; }
+.until-badge { display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; }
+.fcourt.unused.closed { border-style: solid; background: repeating-linear-gradient(45deg, var(--surface), var(--surface) 8px, var(--line) 8px, var(--line) 16px); }
+.badge.courts-left { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
