@@ -34,6 +34,8 @@
       tid: newTid(), regDate: null,   // tournament id + date for the absence register
       eventName: '', finished: false, finishedAt: null,   // report header; Finish locks rounds and setup
       courtUntil: {},   // {court: last round number} for courts booked shorter than the tournament
+      carry: null,      // {rounds, totals: {unitId: totals}} standings kept from before a restart
+      template: null, useTemplate: false,   // saved round lineup to reuse as round 1 after a restart
       groups: [], players: [], teams: [], clubCourts: THEME.floorplan ? THEME.floorplan.rows * THEME.floorplan.cols : 12,
       courts: [], courtMap: null, courtAssignment: {}, rounds: [],
       ui: { tab: 'setup', roundIdx: 0, rankFilter: 'group', roundsView: 'floorplan' },
@@ -427,13 +429,47 @@
     state.seed = newSeed();
     pickCompactColors(state.seed);
     state.started = true;
-    state.rounds = S.scheduleState(state);
+    state.rounds = [];
+    if (state.template && state.useTemplate) {
+      // Round 1 = the saved round (what still fits); later rounds are scheduled from it as usual.
+      const res = S.templateRound(state, state.template, state.seed);
+      state.rounds = S.scheduleState(Object.assign({}, state, { rounds: [res.round] }), null, 1);
+      const why = res.dropped.map(d => T('template.dropLine', { court: d.court, names: d.names.join(', '), why: T('template.reason.' + d.reason) }));
+      setNotice(res.dropped.length ? 'warn' : 'info', [T('template.used', { kept: res.kept, total: res.kept + res.dropped.length, n: state.template.round })].concat(why).join(' '));
+    } else state.rounds = S.scheduleState(state);
     state.ui.tab = 'rounds';
     state.ui.roundIdx = 0;
   }
-  function restart() {
-    if (!confirm(T('confirm.restart'))) return;
+  // Restart dialog: optionally keep the standings so far and/or save one round's lineup for the new start.
+  function restartDialog() {
+    const snap = R.carrySnapshot(state);
+    const dlg = el('dialog', { class: 'late-dialog restart-dialog' });
+    const close = () => { dlg.close(); dlg.remove(); };
+    const keep = el('input', { type: 'checkbox', checked: snap.rounds ? 'checked' : null, disabled: snap.rounds ? null : 'disabled' });
+    const sel = el('select', {}, el('option', { value: '' }, T('restart.noTemplate')),
+      state.rounds.map((r, i) => el('option', { value: String(i) },
+        T('restart.roundOpt', { n: i + 1, status: T(r.status === 'confirmed' ? 'status.confirmed' : 'status.draft') }))));
+    const go = el('button', { class: 'primary', onclick: () => {
+      const carry = keep.checked && snap.rounds ? snap : null;
+      const tpl = sel.value !== '' ? S.makeTemplate(state, +sel.value) : null;
+      close();
+      act(() => restart(carry, tpl));
+    } }, T('restart.btn'));
+    dlg.append(el('div', {},
+      el('h3', {}, T('restart.title')),
+      el('p', { class: 'muted' }, T('restart.intro')),
+      el('label', { class: 'restart-opt' }, keep, el('span', {}, el('strong', {}, T('restart.keep')),
+        el('br'), el('span', { class: 'muted' }, snap.rounds ? T('restart.keepHint', { n: snap.rounds }) : T('restart.keepNone')))),
+      el('label', { class: 'restart-opt' }, el('span', {}, el('strong', {}, T('restart.template')),
+        el('br'), el('span', { class: 'muted' }, T('restart.templateHint'))), sel),
+      el('div', { class: 'row' }, go, el('button', { onclick: close }, T('common.cancel')))));
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+  function restart(carry, tpl) {
     state = S.restartTournament(state);
+    state.carry = carry || null;
+    state.template = tpl || null; state.useTemplate = !!tpl;
     state.finished = false; state.finishedAt = null;
     state.ui.roundIdx = 0;
     editing = false; selected = null;
@@ -441,10 +477,11 @@
   }
   function newTournament() {
     if (!confirm(T('confirm.newTournament'))) return;
-    const ui = state.ui;
+    const ui = state.ui, tpl = state.template;
     state = defaultState();
     clearContacts();
     state.ui.rankFilter = ui.rankFilter;
+    state.template = tpl; state.useTemplate = !!tpl;   // a saved round can be reused (matched by name)
     editing = false; selected = null;
   }
   function loadDemo() {
@@ -634,7 +671,7 @@
           el('button', { class: editing ? 'primary' : '', disabled: editing && !nConf && errs.length > 0,
             title: editing && !nConf && errs.length ? T('banner.fixErrors') : null,
             onclick: () => act(() => { editing = !editing; }) }, T(editing ? 'banner.done' : 'banner.edit')),
-          el('button', { onclick: () => act(restart) }, T('banner.restart')),
+          el('button', { onclick: restartDialog }, T('banner.restart')),
           el('button', { class: 'danger', onclick: () => act(newTournament) }, T('banner.new')))));
     }
     if (notice) wrap.append(el('div', { class: 'notice ' + notice.kind }, notice.text));
@@ -686,6 +723,12 @@
       wrap.append(section(T('setup.start'), help('help.start'),
         errs.length ? el('ul', { class: 'errors' }, errs.map(e => el('li', {}, e))) : null,
         notCheckedIn() ? el('div', { class: 'notice warn' }, T('start.notChecked', { n: notCheckedIn(), unit: unitWord() })) : null,
+        state.template ? el('div', { class: 'row template-row' },
+          el('label', {}, el('input', { type: 'checkbox', checked: state.useTemplate ? 'checked' : null,
+            onchange: e => act(() => { state.useTemplate = e.target.checked; }) }),
+            ' ' + T('template.use', { n: state.template.round, m: state.template.matches.length })),
+          el('button', { class: 'link danger', onclick: () => act(() => { state.template = null; state.useTemplate = false; }) }, T('template.delete'))) : null,
+        state.carry ? el('p', { class: 'muted' }, T('carry.note', { n: state.carry.rounds })) : null,
         el('div', { class: 'row' },
           el('button', { class: 'primary', disabled: errs.length > 0, onclick: () => act(start) }, T('setup.startBtn')),
           el('button', { onclick: () => act(loadDemo) }, T('setup.loadDemo')))));
@@ -1079,7 +1122,9 @@
     const tables = f === 'all'
       ? [rankTable(T('rank.allGroups'), null, R.computeRankings(state, null))]
       : state.groups.map(g => rankTable(g.name, g.color, R.computeRankings(state, g.id)));
-    return el('div', { class: 'rankings' }, state.finished ? finishedBanner() : null, bar, tables, finalOpen ? finalStandings() : null);
+    const carryNote = state.carry ? el('div', { class: 'notice info row carry-note' }, T('carry.note', { n: state.carry.rounds }),
+      state.finished ? null : el('button', { class: 'link danger', onclick: () => act(() => { if (confirm(T('carry.confirmRemove'))) state.carry = null; }) }, T('carry.remove'))) : null;
+    return el('div', { class: 'rankings' }, state.finished ? finishedBanner() : null, bar, carryNote, tables, finalOpen ? finalStandings() : null);
   };
 
   // What the reveal, the final standings and the PDF show: the groups separately, or all groups combined
@@ -1131,7 +1176,8 @@
           LOGOS.wordmark ? el('img', { class: 'pr-logo', src: LOGOS.wordmark, alt: THEME.clubName || '' }) : el('strong', { class: 'pr-club' }, THEME.clubName || ''),
           el('div', { class: 'pr-title' },
             el('h1', {}, state.eventName || T('report.title')),
-            el('p', {}, [T('rank.final'), dmy(date), THEME.clubName].filter(Boolean).join(' · ')))),
+            el('p', {}, [T('rank.final'), dmy(date), THEME.clubName].filter(Boolean).join(' · ')),
+            state.carry ? el('p', { class: 'pr-carry' }, T('carry.note', { n: state.carry.rounds })) : null)),
         el('h2', { class: 'pr-group' }, g.all ? null : el('span', { class: 'swatch' }), g.name),
         el('div', { class: 'podium pr-podium' }, podiumBlocks(rows, () => true, () => false)),
         el('table', { class: 'pr-table' },
@@ -1221,6 +1267,7 @@
     return el('div', { class: 'final-overlay', role: 'dialog', 'aria-label': T('rank.final') },
       el('div', { class: 'final-head' }, el('h1', {}, LOGOS.ring ? el('img', { class: 'ring', src: LOGOS.ring, alt: '' }) : null, T('rank.final')),
         el('button', { class: 'final-close', 'aria-label': T('final.close'), title: T('final.close'), onclick: close }, '✕')),
+      state.carry ? el('p', { class: 'muted final-carry' }, T('carry.note', { n: state.carry.rounds })) : null,
       el('div', { class: 'final-groups' }, cols));
   }
   function exportJson() {

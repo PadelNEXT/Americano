@@ -481,6 +481,66 @@
     });
   }
 
+  // ---- Round template (restart: reuse the lineup of an earlier round as round 1) ----
+  // A template stores ids and names, so it also works after "New tournament" (matched by name, group by name).
+  function makeTemplate(state, idx) {
+    const r = state.rounds[idx];
+    const pm = new Map(state.players.map(p => [p.id, p]));
+    const gm = new Map(state.groups.map(g => [g.id, g.name]));
+    const names = {};
+    const matches = r.matches.filter(m => !m.pending).map(m => {
+      m.teamA.concat(m.teamB).forEach(id => { names[id] = (pm.get(id) || {}).name || ''; });
+      return { court: m.court, groupId: m.groupId, groupName: gm.get(m.groupId) || '', teamA: m.teamA.slice(), teamB: m.teamB.slice() };
+    });
+    return { round: idx + 1, matches, names };
+  }
+
+  // Builds round 1 from a template: matches that still fit are kept as they were; the other players are
+  // scheduled normally on the courts that are left. Returns {round, kept, dropped: [{court, reason, names}]}.
+  // reason: 'missing' (player gone) | 'notPresent' (not Present at check-in) | 'group' (group changed) |
+  // 'court' (court not with that group / not available) | 'team' (pair is no longer a team) | 'taken'.
+  function templateRound(state, template, seed) {
+    const key = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const pm = new Map(state.players.map(p => [p.id, p]));
+    const groupId = m => (state.groups.find(g => g.id === m.groupId) || state.groups.find(g => key(g.name) === key(m.groupName)) || {}).id;
+    const findPlayer = (id, gid) => pm.get(id) ||
+      state.players.find(p => key(p.name) === key(template.names[id]) && p.groupId === gid) ||
+      state.players.find(p => key(p.name) === key(template.names[id]));
+    const used = new Set(), usedCourts = new Set(), kept = [], dropped = [];
+    for (const m of template.matches.slice().sort((a, b) => a.court - b.court)) {
+      const gid = groupId(m);
+      const ids = m.teamA.concat(m.teamB).map(id => findPlayer(id, gid));
+      const names = m.teamA.concat(m.teamB).map(id => template.names[id] || id);
+      const courts = (gid && state.courtAssignment && state.courtAssignment[gid]) || [];
+      const until = (state.courtUntil || {})[m.court];
+      let reason = null;
+      if (!gid || ids.some(p => !p)) reason = gid ? 'missing' : 'group';
+      else if (ids.some(p => p.status != null && p.status !== 'present') || ids.some(p => p.absentFromRound === 0)) reason = 'notPresent';
+      else if (ids.some(p => p.groupId !== gid)) reason = 'group';
+      else if (!courts.includes(m.court) || until === 0 || usedCourts.has(m.court)) reason = 'court';
+      else if (ids.some(p => used.has(p.id))) reason = 'taken';
+      else if (state.mode === 'teams') {
+        const isTeam = pair => state.teams.some(t => t.playerIds.length === 2 && pair.every(id => t.playerIds.includes(id)));
+        if (!isTeam([ids[0].id, ids[1].id]) || !isTeam([ids[2].id, ids[3].id])) reason = 'team';
+      }
+      if (reason) { dropped.push({ court: m.court, reason, names }); continue; }
+      ids.forEach(p => used.add(p.id)); usedCourts.add(m.court);
+      kept.push({ court: m.court, groupId: gid, teamA: [ids[0].id, ids[1].id], teamB: [ids[2].id, ids[3].id], scoreA: null, scoreB: null });
+    }
+    // Everyone else: a normal one-round schedule on the remaining courts of each group.
+    const rest = scheduleRounds({
+      mode: state.mode, numRounds: 1, seed, history: [], courtUntil: state.courtUntil || {},
+      groups: state.groups.map(g => ({
+        id: g.id,
+        courts: ((state.courtAssignment && state.courtAssignment[g.id]) || []).filter(c => !usedCourts.has(c)),
+        units: unitsForGroup(state, g.id).filter(u => !u.members.some(id => used.has(id))),
+      })),
+    })[0];
+    const round = Object.assign({}, rest, { index: 0, status: 'draft', seed,
+      matches: kept.concat(rest.matches).sort((a, b) => a.court - b.court) });
+    return { round, kept: kept.length, dropped };
+  }
+
   // ---- Round editing ----
   // Only the first draft round (directly after the confirmed prefix) can be edited.
   const editableIndex = rounds => confirmedPrefix(rounds).length;
@@ -645,7 +705,7 @@
     W_PARTNER, W_OPPONENT, W_MET, W_SAME_COURT,
     makeRng, unitsPerCourt, allocateCourts, allocateManual, groupLoad, pickGroupColors,
     scheduleRounds, scheduleState, unitsForGroup, scheduledUnits, isScheduled, confirmedPrefix,
-    editableIndex, swapPlayers, confirmRound, restartTournament, unlockRound, resolveLate, undecidedLate,
+    editableIndex, swapPlayers, confirmRound, restartTournament, makeTemplate, templateRound, unlockRound, resolveLate, undecidedLate,
     fairnessReport, formatFairness,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

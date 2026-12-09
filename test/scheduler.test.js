@@ -604,6 +604,50 @@ test('court until: all courts of a group gone → everyone of that group rests',
   assert.strictEqual(rounds[2].resting.length, 8);
 });
 
+// ---- M21: round template ----
+test('template: same setup → round 1 identical to the saved round', () => {
+  const st = makeState({ groups: [['A', 12], ['B', 8]], courts: 5, numRounds: 4 });
+  st.rounds = S.scheduleState(st);
+  const tpl = S.makeTemplate(st, 2);
+  const res = S.templateRound(st, tpl, 7);
+  assert.strictEqual(res.dropped.length, 0);
+  const sig = ms => ms.map(m => [m.court, m.teamA.join(), m.teamB.join()].join('|')).sort().join(';');
+  assert.strictEqual(sig(res.round.matches), sig(st.rounds[2].matches));
+  checkValidity(st, [res.round]);
+});
+
+test('template: removed player, moved player and lost court drop only their matches', () => {
+  const st = makeState({ groups: [['A', 12], ['B', 8]], courts: 5, numRounds: 4 });
+  st.rounds = S.scheduleState(st);
+  const tpl = S.makeTemplate(st, 0);
+  const ms = st.rounds[0].matches.filter(m => m.groupId === 'g0');
+  const gone = ms[0].teamA[0];
+  st.players = st.players.filter(p => p.id !== gone);                       // left
+  st.players.find(p => p.id === ms[1].teamB[1]).groupId = 'g1';             // moved to group B
+  const bMatch = st.rounds[0].matches.find(m => m.groupId === 'g1');
+  st.courtAssignment = Object.assign({}, st.courtAssignment, { g1: st.courtAssignment.g1.filter(c => c !== bMatch.court) });
+  const res = S.templateRound(st, tpl, 7);
+  const reasons = Object.fromEntries(res.dropped.map(d => [d.court, d.reason]));
+  assert.strictEqual(reasons[ms[0].court], 'missing');
+  assert.strictEqual(reasons[ms[1].court], 'group');
+  assert.strictEqual(reasons[bMatch.court], 'court');
+  assert.strictEqual(res.kept, st.rounds[0].matches.length - 3);
+  checkValidity(st, [res.round]);
+});
+
+test('template: after New tournament players are matched by name and group name', () => {
+  const st = makeState({ groups: [['A', 8]], courts: 2, numRounds: 3 });
+  st.rounds = S.scheduleState(st);
+  const tpl = S.makeTemplate(st, 1);
+  const fresh = makeState({ groups: [['A', 8]], courts: 2, numRounds: 3 });
+  fresh.groups[0].id = 'gX'; fresh.players.forEach(p => { p.id = 'n' + p.id; p.groupId = 'gX'; });
+  fresh.courtAssignment = { gX: fresh.courtAssignment.g0 };
+  const res = S.templateRound(fresh, tpl, 3);
+  assert.strictEqual(res.dropped.length, 0);
+  assert.strictEqual(res.kept, 2);
+  checkValidity(fresh, [res.round]);
+});
+
 if (ref69) {
   console.log('\nFairness report — reference 69 players, 9 courts, 6 rounds:');
   console.log(S.formatFairness(ref69));
