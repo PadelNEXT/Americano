@@ -126,7 +126,8 @@
   const pasteDrafts = {};     // textarea content per group id (not persisted)
   const pasteErrors = {};     // rejected rows per group id: [{line, names, reason, dup, suggestion}] (not persisted)
   const searches = {};        // checklist search text per group id (not persisted)
-  const STATUSES = ['pending', 'present', 'late', 'absent', 'latecancel'];
+  const STATUSES = ['pending', 'present', 'late', 'absent', 'latecancel'];   // all known (counts, older saves)
+  const CHIP_STATUSES = ['pending', 'present', 'late', 'absent'];            // chips at check-in (Late cancel removed in M19)
   let editing = false;        // "Edit setup" unlocked while the tournament runs (not persisted)
   let selected = null;        // player id selected for a swap in the current round (not persisted)
 
@@ -482,17 +483,20 @@
         title: from.length ? T('setup.absentFrom', { n: Math.min(...from) + 1 }) : null },
         u.members.map(pid => el('input', { class: 'check-name', value: pm.get(pid).name, disabled: locked,
           onchange: e => act(() => renamePlayer(pid, e.target.value)) })),
-        el('div', { class: 'st-chips' }, STATUSES.map(x => el('button', {
+        el('div', { class: 'st-chips' }, CHIP_STATUSES.map(x => el('button', {
           class: 'st-chip st-' + x + (st === x ? ' on' : ''),
           onclick: () => act(() => setStatus(u.members, x)),
-        }, T('status.' + x))), regMarks(u, st)),
+        }, T('status.' + x))),
+          // Older saves may still have Late cancel: shown read-only until another status is picked.
+          st === 'latecancel' ? el('span', { class: 'st-chip st-latecancel on', title: T('setup.latecancelOld') }, T('status.latecancel')) : null),
+        el('div', { class: 'check-marks' }, regMarks(u, st)),
         locked ? el('span') : el('button', { class: 'x', title: T('common.remove'), onclick: () => act(() => removeUnit(u.id)) }, '×'));
       row._unit = u;
       return row;
     });
     const list = el('div', { class: 'checklist' + (isTeams() ? ' teams' : '') },
       isTeams() ? el('div', { class: 'check-head' },
-        el('span', {}, T('setup.player1')), el('span', {}, T('setup.player2')), el('span', {}, T('setup.status')), el('span')) : null,
+        el('span', {}, T('setup.player1')), el('span', {}, T('setup.player2')), el('span', {}, T('setup.status')), el('span'), el('span')) : null,
       rows);
 
     return el('div', { class: 'group', style: gStyle(g.color) },
@@ -609,7 +613,7 @@
 
     wrap.append(section(T('setup.players'), help('help.players'),
       el('p', { class: 'muted' }, T('setup.groupsHint')),
-      el('div', { class: 'groups' }, state.groups.map(g => groupCard(g, pLocked, locked))),
+      el('div', { class: 'groups' + (isTeams() ? ' teams' : '') }, state.groups.map(g => groupCard(g, pLocked, locked))),
       !locked && state.groups.length < 4 ? el('button', { onclick: () => act(addGroup) }, T('setup.addGroup')) : null));
 
     const courtNos = Array.from({ length: state.clubCourts || 0 }, (_, i) => i + 1);
@@ -1002,7 +1006,7 @@
     return el('section', { class: 'card rank-card', style: gStyle(color) },
       el('h2', {}, color ? el('span', { class: 'swatch' }) : null, title),
       el('table', { class: 'rank' },
-        el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { class: i > 3 ? 'num' : '' }, h)))),
+        el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { class: i > 3 || i === 0 ? 'num' : '' }, h)))),
         el('tbody', {}, rows.map(r => el('tr', {},
           el('td', { class: 'num' }, String(r.rank)),
           el('td', { class: 'rname' }, r.name),
@@ -1259,7 +1263,8 @@
     return u.members.map(pid => {
       const email = ((contacts[pid] || {}).email || '').toLowerCase();
       if (!email) {
-        return el('button', { class: 'mail-add', title: T('reg.addEmailTitle'), onclick: () => act(() => addEmail(pid)) }, T('reg.addEmail'));
+        return el('button', { class: 'mail-add', title: T('reg.addEmailFor', { name: playerMap().get(pid).name }), onclick: () => act(() => addEmail(pid)) },
+          isTeams() ? '+ ✉' : T('reg.addEmail'));
       }
       const done = reg.records.some(r => r.tournamentId === state.tid && r.email === email);
       return done ? el('span', { class: 'reg-ok', title: T('reg.registeredTitle', { email }) }, T('reg.registered')) : null;
@@ -1323,19 +1328,18 @@
   const lastHost = () => { try { return localStorage.getItem(HOST_KEY) || ''; } catch (e) { return ''; } };
   const absUi = { form: null, editId: null, editIn: null, draft: null, q: '', source: 'all', onlyNoShows: false, open: null, t: null };
   const blankForm = keep => ({ date: (keep && keep.date) || reg.today, time: '', court: '', kind: 'no-show', name: '', email: '', note: '', host: lastHost() });
-  const KIND_KEYS = { 'no-show': 'absn.noShow', late: 'absn.late', 'late-cancel': 'absn.lateCancel', other: 'absn.other' };
-  const FORM_KINDS = ['no-show', 'late', 'other'];          // open matches; Late cancel stays for check-in and old records
-  const EDIT_KINDS = ['no-show', 'late', 'late-cancel', 'other'];
-  const kindLabel = k => T(KIND_KEYS[k] || 'absn.other');
+  const KIND_KEYS = { 'no-show': 'absn.noShow', late: 'absn.late', 'late-cancel': 'absn.lateCancel' };
+  const FORM_KINDS = ['no-show', 'late'];          // open matches; Late cancel stays for check-in and old records
+  const EDIT_KINDS = ['no-show', 'late', 'late-cancel'];
+  const kindLabel = k => T(KIND_KEYS[k] || 'absn.lateCancel');
   const sourceLabel = s => T(s === 'americano' ? 'absn.americano' : 'absn.open');
   const fmtDate = iso => { const [y, m, d] = iso.split('-'); return `${d}-${m}-${y}`; };
 
   // Returns an error text, or null when the absence can be saved.
   function absenceError(f) {
-    f.email = f.email.trim().toLowerCase(); f.name = norm(f.name); f.note = norm(f.note);
+    f.email = f.email.trim().toLowerCase(); f.name = norm(f.name);
     if (!f.name) return T('absn.errName');
     if (!EMAIL_RE.test(f.email)) return T('reg.emailInvalid');
-    if (f.kind === 'other' && !f.note) return T('absn.errNote');
     return null;
   }
   async function submitAbsence() {
@@ -1474,10 +1478,10 @@
       body.push(el('tr', { class: 'prow' + (open ? ' open' : ''), onclick: () => { absUi.open = open ? null : p.email; render(); } },
         el('td', { class: 'nowrap strong' }, (open ? '▾ ' : '▸ ') + p.name), el('td', { class: 'muted' }, p.email),
         el('td', { class: 'num strong' }, String(p.noShows)), el('td', { class: 'num' }, String(p.late)),
-        el('td', { class: 'num' }, String(p.lateCancels)), el('td', { class: 'num' }, String(p.other)),
+        el('td', { class: 'num' }, String(p.lateCancels)),
         el('td', { class: 'num' }, String(p.americano)), el('td', { class: 'num' }, String(p.open)),
         el('td', { class: 'nowrap' }, fmtDate(p.last)), el('td', {}, personStatus(p))));
-      if (open) body.push(el('tr', { class: 'pdetail' }, el('td', { colspan: 10 },
+      if (open) body.push(el('tr', { class: 'pdetail' }, el('td', { colspan: 9 },
         el('table', { class: 'abs-table inner' }, recordHead(), p.records.slice().reverse().map(r => recordRow(r, 'overview'))))));
     }
     const refocus = () => { const s = document.querySelector('.abs-filters input[type=search]'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } };
@@ -1491,8 +1495,8 @@
       el('span', { class: 'muted' }, T('absn.peopleCount', { n: people.length, total: all.length })));
     return section(T('absn.overview'), el('p', { class: 'muted' }, T('absn.overviewHint')), filters,
       people.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'abs-table people' },
-        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lates', 'absn.lateCancels', 'absn.others', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map((k, i) =>
-          el('th', { class: i >= 2 && i <= 7 ? 'num' : null }, T(k)))),
+        el('tr', {}, ['absn.name', 'absn.email', 'absn.noShows', 'absn.lates', 'absn.lateCancels', 'absn.americano', 'absn.open', 'absn.last', 'absn.status'].map((k, i) =>
+          el('th', { class: i >= 2 && i <= 6 ? 'num' : null }, T(k)))),
         body)) : el('p', { class: 'muted' }, T('absn.none')));
   }
 

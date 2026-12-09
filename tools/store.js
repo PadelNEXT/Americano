@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const Register = require('../src/register.js');
 
 const SOURCES = ['americano', 'open'];
-const KINDS = ['no-show', 'late', 'late-cancel', 'other'];   // only no-show counts
+const KINDS = ['no-show', 'late', 'late-cancel'];   // only no-show counts
 const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 
 const defaultDir = () => process.platform === 'win32' ? 'C:\\PadelData' : path.join(os.homedir(), 'PadelData');
@@ -36,7 +36,6 @@ function cleanRecord(input) {
   if (!SOURCES.includes(out.source)) throw new Error('Invalid source');
   if (!KINDS.includes(out.kind)) throw new Error('Invalid kind');
   if (!out.name) throw new Error('Name is required');
-  if (out.kind === 'other' && !out.note) throw new Error('A note is required for Other');
   if (!EMAIL.test(out.email)) throw new Error('Valid e-mail is required');
   return out;
 }
@@ -96,12 +95,12 @@ function toCsv(data) {
   return csvText(CSV_HEAD, rows.map(r => CSV_HEAD.map(k => r[k])));
 }
 // One row per person (last 12 months, only no-shows count) for the management overview in Excel.
-const PEOPLE_HEAD = ['name', 'email', 'noShows', 'lateCancels', 'americano', 'open', 'last', 'status', 'firstMailAt', 'managementNotified', 'late', 'other'];   // new columns at the end: existing Excel queries keep working
+const PEOPLE_HEAD = ['name', 'email', 'noShows', 'lateCancels', 'americano', 'open', 'last', 'status', 'firstMailAt', 'managementNotified', 'late'];   // new columns at the end: existing Excel queries keep working
 const STATUS_TEXT = { ok: '', first: 'no-show', management: '3 no-shows: management', block: '4+: block advised' };
 function peopleCsv(data, todayISO) {
   return csvText(PEOPLE_HEAD, Register.summarize(data.records, data.people, todayISO).map(p => [
     p.name, p.email, p.noShows, p.lateCancels, p.americano, p.open, p.last, STATUS_TEXT[Register.status(p)],
-    (p.firstMailAt || '').slice(0, 10), p.notified.map(n => n.level + ' (' + n.at.slice(0, 10) + ')').join(', '), p.late, p.other]));
+    (p.firstMailAt || '').slice(0, 10), p.notified.map(n => n.level + ' (' + n.at.slice(0, 10) + ')').join(', '), p.late]));
 }
 
 // ---- File IO ----

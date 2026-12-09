@@ -52,8 +52,8 @@ Do **not** double-click `absences.csv` or `people.csv` to open them: Excel then 
 warning until Excel is closed (nothing is lost; `absences.json` stays the source of truth).
 
 ## 4. Rules in the register
-- **No-show** counts; **late**, **late cancel** and **other** (with a note) are registered and shown, but never count.
-  `people.csv` has the columns `late` and `other` at the end.
+- **No-show** counts; **late** and **late cancel** are registered and shown, but never count.
+  `people.csv` has the column `late` at the end.
 - Count = no-shows in the last 12 months, Americano and open matches together. It is never reset.
 - 1st no-show at an **Americano**: draft e-mail to the player (not for open matches, not for late cancels).
 - 3, 4 and 5 no-shows: draft e-mail to both managers (from 4: blocking advised). Blocking is done in PadelOS.

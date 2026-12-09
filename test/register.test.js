@@ -18,8 +18,8 @@ let s = R.summarize(recs, {}, today);
 const jan = s.find(p => p.email === 'jan@x.nl');
 assert.strictEqual(jan.noShows, 2);
 assert.strictEqual(jan.lateCancels, 1);
-const mix = R.summarize([rec({ kind: 'late' }), rec({ kind: 'other' }), rec({ kind: 'no-show' })], {}, today)[0];
-assert.deepStrictEqual([mix.noShows, mix.late, mix.other, mix.lateCancels], [1, 1, 1, 0]);
+const mix = R.summarize([rec({ kind: 'late' }), rec({ kind: 'no-show' })], {}, today)[0];
+assert.deepStrictEqual([mix.noShows, mix.late, mix.lateCancels], [1, 1, 0]);
 assert.strictEqual(jan.americano, 1);
 assert.strictEqual(jan.open, 2);
 assert.strictEqual(jan.needsMail, true);                         // first no-show was an Americano

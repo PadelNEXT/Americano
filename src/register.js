@@ -1,6 +1,6 @@
 /* Padel Americano — absence register logic (pure, no DOM, no storage). Used by the app and tools/store.js.
-   Record: {id, date, time, court, source: americano|open, kind: no-show|late|late-cancel|other, name, email, note, host,
-   tournamentId}. Only no-shows count (late, late cancel and other are tracked, never counted); window = last 12 months; counter is never reset. */
+   Record: {id, date, time, court, source: americano|open, kind: no-show|late|late-cancel, name, email, note, host,
+   tournamentId}. Only no-shows count (late and late cancel are tracked, never counted); window = last 12 months; counter is never reset. */
 (function (root) {
   'use strict';
   const LEVELS = [3, 4, 5];                     // management is informed at each of these counts
@@ -18,12 +18,11 @@
     const map = new Map();
     for (const r of records.filter(x => x.date >= cut).slice().sort(byDate)) {
       let p = map.get(r.email);
-      if (!p) { p = { email: r.email, name: r.name, records: [], noShows: 0, late: 0, lateCancels: 0, other: 0, americano: 0, open: 0 }; map.set(r.email, p); }
+      if (!p) { p = { email: r.email, name: r.name, records: [], noShows: 0, late: 0, lateCancels: 0, americano: 0, open: 0 }; map.set(r.email, p); }
       p.name = r.name;                          // latest name wins
       p.records.push(r);
       if (r.kind === 'no-show') p.noShows++;
       else if (r.kind === 'late') p.late++;
-      else if (r.kind === 'other') p.other++;
       else p.lateCancels++;
       if (r.source === 'americano') p.americano++; else p.open++;
     }
